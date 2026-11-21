@@ -1,0 +1,76 @@
+import type { BookQueryIntent, SeriesAnswerStatus, SeriesVolume } from '@/features/library/catalog/types';
+
+/** Limit długości zapytania narzucony przez backend (dłuższe = 400 bez ciała). */
+export const BOOK_SEARCH_MAX_LENGTH = 500;
+
+/** Intencja słowami, do sekcji „Zrozumiałem…”. */
+export const BOOK_QUERY_INTENT_LABELS: Record<BookQueryIntent, string> = {
+  FIND_BOOK: 'szukam książki',
+  SERIES_ALL: 'wszystkie z cyklu',
+  SERIES_UNREAD: 'nieprzeczytane z cyklu',
+  SERIES_NEXT: 'następna z cyklu',
+};
+
+/** Klikalne przykłady zdań (chipy) - tylko wpisują tekst do pola. */
+export const BOOK_SEARCH_EXAMPLES: string[] = [
+  'Znajdź mi książkę Rodzinny interes autora Chmielarz',
+  'Znajdź wszystkie książki z cyklu Bezimienny',
+  'Znajdź wszystkie książki z cyklu Bezimienny, których nie przeczytałem',
+  'Znajdź następną książkę z cyklu Bezimienny',
+];
+
+/** Nazwy serwisów źródłowych do wyświetlenia. */
+const BOOK_SOURCE_LABELS: Record<string, string> = {
+  lubimyczytac: 'lubimyczytac.pl',
+  bookbeat: 'BookBeat',
+};
+
+export function getBookSourceLabel(source: string): string {
+  return BOOK_SOURCE_LABELS[source] ?? source;
+}
+
+/**
+ * Zdanie ponawiające pytanie o cykl z dokładnym tytułem, z zachowaniem intencji
+ * (np. po wyborze opcji przy AMBIGUOUS_SERIES).
+ */
+export function buildSeriesSentence(intent: BookQueryIntent, seriesTitle: string): string {
+  switch (intent) {
+    case 'SERIES_NEXT':
+      return `Znajdź następną książkę z cyklu ${seriesTitle}`;
+    case 'SERIES_UNREAD':
+      return `Znajdź wszystkie książki z cyklu ${seriesTitle}, których nie przeczytałem`;
+    case 'SERIES_ALL':
+    case 'FIND_BOOK':
+      return `Znajdź wszystkie książki z cyklu ${seriesTitle}`;
+  }
+}
+
+/**
+ * Komunikat dla `series.status` innego niż `OK` (pytania o cykle nie dają błędów HTTP).
+ * `lastRead` rozróżnia NO_NEXT_VOLUME: przeczytany ostatni tom vs. czytany właśnie ostatni tom (READING).
+ */
+export function getSeriesStatusMessage(
+  status: Exclude<SeriesAnswerStatus, 'OK'>,
+  title: string | null,
+  lastRead: SeriesVolume | null = null
+): string {
+  const seriesName = title ? `cyklu »${title}«` : 'tego cyklu';
+  switch (status) {
+    case 'SERIES_NAME_MISSING':
+      return 'Nie rozpoznałem nazwy cyklu. Powiedz np. »znajdź następną książkę z cyklu Bezimienny«.';
+    case 'SERIES_NOT_FOUND':
+      return 'Nie mam w bibliotece takiego cyklu. Sprawdź nazwę albo dodaj cykl.';
+    case 'AMBIGUOUS_SERIES':
+      return 'Pasuje kilka cykli, wybierz właściwy:';
+    case 'NO_SUPPORTED_SOURCE':
+      return `${title ? `Cykl »${title}«` : 'Ten cykl'} nie ma adresu z obsługiwanego serwisu (potrzebny lubimyczytac.pl).`;
+    case 'SOURCE_UNAVAILABLE':
+      return 'Nie udało się pobrać listy tomów. Spróbuj za chwilę.';
+    case 'NOT_ORDERED':
+      return 'Ten cykl nie ma numerów tomów, więc nie wskażę następnej książki. Mogę pokazać wszystkie.';
+    case 'NO_NEXT_VOLUME':
+      return lastRead?.status === 'READING'
+        ? `Czytasz ostatni znany tom ${seriesName}.`
+        : `Przeczytano wszystkie znane tomy ${seriesName}.`;
+  }
+}

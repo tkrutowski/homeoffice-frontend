@@ -22,8 +22,12 @@
     useCreateBookMutation,
     useCreateCategoryMutation,
     useFetchBookFromUrlMutation,
+    useSearchBookByTextMutation,
     useUpdateBookMutation,
   } from '@/features/library/catalog/queries/useBooksMutations';
+  import BookTextSearchPanel from '@/features/library/catalog/BookTextSearchPanel.vue';
+  import { BOOK_SEARCH_MAX_LENGTH } from '@/features/library/catalog/bookSearchMessages';
+  import type { BookShelfHints, BookTextSearchResponse } from '@/features/library/catalog/types';
   import { useSeriesListQuery } from '@/features/library/series/queries/useSeriesQueries';
   import { useCreateSeriesMutation } from '@/features/library/series/queries/useSeriesMutations';
   import { useAuthorsListQuery } from '@/features/library/authors/queries/useAuthorsQueries';
@@ -416,17 +420,17 @@
     }
   });
 
-  watch(
-    () => bookData.value,
-    data => {
-      if (isEdit.value && data) {
-        book.value = cloneBook(data);
-        selectedAuthors.value = [...book.value.authors];
-        selectedCategories.value = mapToExistingCategories(book.value.categories);
-        selectedSeries.value = book.value.series ? { ...book.value.series } : null;
-      }
+  function applyLoadedBook() {
+    const data = bookData.value;
+    if (isEdit.value && data) {
+      book.value = cloneBook(data);
+      selectedAuthors.value = [...book.value.authors];
+      selectedCategories.value = mapToExistingCategories(book.value.categories);
+      selectedSeries.value = book.value.series ? { ...book.value.series } : null;
     }
-  );
+  }
+
+  watch(() => bookData.value, applyLoadedBook);
   //
   //--------------------------------------------------AUTHOR
   //
@@ -607,42 +611,60 @@
   const btnSearchShowOk = ref<boolean>(false);
   const btnSearchDisabled = ref<boolean>(false);
 
+  const NO_SHELF_HINTS: BookShelfHints = { editionType: null, ownershipStatus: null };
+  /** Podpowiedzi z wyszukiwania zdaniem - wartości domyślne formularza półki po zapisaniu książki. */
+  const shelfHints = ref<BookShelfHints>(NO_SHELF_HINTS);
+  /** Adres aktualnie importowanej książki (spinner przy właściwym kandydacie / tomie). */
+  const importingUrl = ref<string | null>(null);
+
   async function findBook(ai: boolean = false) {
     submittedSearch.value = true;
-    resetForm();
-    clearUrlSearchFlow();
     if (isSearchNotValid()) {
+      resetForm();
       showError('Uzupełnij brakujące elementy');
       btnSearchShowError.value = true;
       setTimeout(() => (btnSearchShowError.value = false), 5000);
     } else {
-      btnSearchDisabled.value = true;
-      try {
-        const bookByUrl = await fetchBookFromUrl({ url: searchUrl.value, ai });
-        if (bookByUrl == null) {
-          changeStatusSearchIcon(false, false, true);
-          setTimeout(() => changeStatusSearchIcon(false, false, false), 8000);
-          toast.add({
-            severity: 'info',
-            summary: 'Informacja',
-            detail: 'Nie znaleziono książki.',
-            life: 3500,
-          });
-        } else {
-          changeStatusSearchIcon(false, true, false);
-          setTimeout(() => changeStatusSearchIcon(false, false, false), 8000);
-          await applyBookFromSearch(bookByUrl);
-        }
-      } catch {
+      await importBookFromUrl(searchUrl.value, ai);
+    }
+  }
+
+  /**
+   * Wspólna ścieżka importu po URL: pole „Import z URL”, kandydat z wyszukiwania zdaniem
+   * i „Dodaj do biblioteki” przy tomie cyklu. Wypełnia formularz książki.
+   */
+  async function importBookFromUrl(url: string, ai: boolean = false, hints: BookShelfHints = NO_SHELF_HINTS) {
+    if (btnSearchDisabled.value) return;
+    resetForm();
+    shelfHints.value = hints;
+    btnSearchDisabled.value = true;
+    importingUrl.value = url;
+    try {
+      const bookByUrl = await fetchBookFromUrl({ url, ai });
+      if (bookByUrl == null) {
+        changeStatusSearchIcon(false, false, true);
+        setTimeout(() => changeStatusSearchIcon(false, false, false), 8000);
         toast.add({
-          severity: 'error',
-          summary: 'Błąd',
-          detail: 'Błąd podczas wyszukiwania książki...',
+          severity: 'info',
+          summary: 'Informacja',
+          detail: 'Nie znaleziono książki.',
           life: 3500,
         });
-      } finally {
-        btnSearchDisabled.value = false;
+      } else {
+        changeStatusSearchIcon(false, true, false);
+        setTimeout(() => changeStatusSearchIcon(false, false, false), 8000);
+        await applyBookFromSearch(bookByUrl);
       }
+    } catch {
+      toast.add({
+        severity: 'error',
+        summary: 'Błąd',
+        detail: 'Błąd podczas wyszukiwania książki...',
+        life: 3500,
+      });
+    } finally {
+      btnSearchDisabled.value = false;
+      importingUrl.value = null;
     }
   }
 
@@ -652,9 +674,71 @@
     selectedCategories.value = [];
     selectedSeries.value = null;
     clearUrlSearchFlow();
+    shelfHints.value = NO_SHELF_HINTS;
     submitted.value = false;
     btnSaveDisabled.value = false;
   }
+
+  //
+  //----------------------------------------------TEXT SEARCH----------------------------------------
+  //
+  const searchText = ref<string>('');
+  const textSearchResponse = ref<BookTextSearchResponse | null>(null);
+  const { mutateAsync: searchBookByText, isPending: textSearchLoading } = useSearchBookByTextMutation();
+
+  async function findBookByText(text: string) {
+    const query = text.trim();
+    if (query.length === 0 || query.length > BOOK_SEARCH_MAX_LENGTH) return;
+    // Jedna akcja użytkownika = jedno żądanie; bez równoległych wywołań modelu.
+    if (textSearchLoading.value || btnSearchDisabled.value) return;
+    try {
+      textSearchResponse.value = await searchBookByText(query);
+    } catch (reason) {
+      const axiosError = reason as AxiosError;
+      if (axiosError.response?.status === 503) {
+        toast.add({
+          severity: 'warn',
+          summary: 'Asystent AI',
+          detail: 'Asystent AI jest chwilowo niedostępny. Użyj importu z adresu URL.',
+          life: 6000,
+        });
+      } else {
+        toast.add({
+          severity: 'error',
+          summary: 'Błąd',
+          detail: UtilsService.getApiErrorMessage(reason, 'Błąd podczas wyszukiwania książki...'),
+          life: 5000,
+        });
+      }
+    }
+  }
+
+  /** Wybrany kandydat albo tom cyklu: ten sam import po URL co w panelu „Import z URL”. */
+  function importFromTextSearch(url: string) {
+    const query = textSearchResponse.value?.query;
+    void importBookFromUrl(url, false, {
+      editionType: query?.editionType ?? null,
+      ownershipStatus: query?.ownershipStatus ?? null,
+    });
+  }
+
+  function openBookInLibrary(bookId: number) {
+    void router.push({ name: 'Book', params: { isEdit: 'true', bookId } });
+  }
+
+  // Ten sam komponent obsługuje „nową” i „edycję”: przejście między nimi (np. „Otwórz w bibliotece”
+  // przy tomie cyklu, „wstecz” w przeglądarce) nie montuje widoku ponownie, więc `onMounted` nie wystarcza.
+  watch(
+    () => [route.params.isEdit, route.params.bookId],
+    () => {
+      if (route.name !== 'Book') return;
+      isEdit.value = route.params.isEdit === 'true';
+      textSearchResponse.value = null;
+      resetForm();
+      // Książka z cache Query nie wywoła ponownie watchera `bookData`, więc wgraj ją od razu.
+      applyLoadedBook();
+    }
+  );
 
   function changeStatusSearchIcon(busy: boolean, saved: boolean, error: boolean) {
     btnSearchShowBusy.value = busy;
@@ -737,6 +821,8 @@
   <AddEditUserBookDialog
     v-model:visible="showUserbookDialog"
     :id-book="savedBookId"
+    :default-edition-type="shelfHints.editionType"
+    :default-ownership-status="shelfHints.ownershipStatus"
     @save="submitAddUserbook"
     @cancel="onUserbookCancel"
   />
@@ -770,6 +856,18 @@
               <ProgressSpinner v-if="loadingBook" class="h-8 w-8 [&>svg]:h-8 [&>svg]:w-8" stroke-width="5" />
             </div>
           </div>
+
+          <BookTextSearchPanel
+            v-if="!isEdit"
+            v-model:text="searchText"
+            :response="textSearchResponse"
+            :loading="textSearchLoading"
+            :import-loading="searchBookLoading"
+            :importing-url="importingUrl"
+            @search="findBookByText"
+            @import-url="importFromTextSearch"
+            @open-book="openBookInLibrary"
+          />
 
           <BookUrlLookupPanel
             v-if="!isEdit"

@@ -156,6 +156,10 @@ bookstores/  BookstoresView
 home/        LibraryHomeView
 _shared/     TheMenuLibrary, queryKeys, cloneEntities, storybook/
 ```
+- Wyszukiwanie zdaniem (tekst lub dyktowanie) w `BookView` nad importem z URL: `catalog/BookTextSearchPanel.vue` (pole, mikrofon, „Zrozumiałem…”, kandydaci), `SeriesAnswerView.vue` + `SeriesVolumeItem.vue` (odpowiedź o cyklu), `api/bookSearchApi.ts`, `bookSearchMessages.ts` (komunikaty `series.status`, etykiety intencji, szablony zdań), `seriesVolumeStatusStyles.ts`, `useSearchBookByTextMutation`; mowa w `src/composables/useSpeechRecognition.ts` (Web Speech API, `pl-PL`)
+- Kontrakt: `POST /v1/library/book/search/text` z `{ text }` (max 500 znaków) zwraca intencję, zrozumiane `query` oraz kandydatów książek albo odpowiedź o cyklu; pytania o cykle zawsze dają `200` (powód w `series.status`), `503` = model AI niedostępny - szczegóły: `homeoffice-backend/docs/BOOK_SEARCH.md`
+- To **mutation**, nie query (każde wywołanie kosztuje model AI); wybór kandydata/tomu idzie istniejącą ścieżką `importBookFromUrl` w `BookView`; `number` tomu to tekst - nie parsuj i nie sortuj
+- Podpowiedzi `editionType` / `ownershipStatus` z `query` trafiają do `AddEditUserBookDialog` (`default-edition-type`, `default-ownership-status`) jako wartości domyślne nowej pozycji na półce
 
 **Finance** — `features/finance/`
 ```

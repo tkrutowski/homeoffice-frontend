@@ -6,6 +6,7 @@ import {
   fetchBookFromUrl,
   updateBook,
 } from '@/features/library/catalog/api/booksApi';
+import { searchBookByText } from '@/features/library/catalog/api/bookSearchApi';
 import { libraryKeys } from '@/features/library/_shared/queryKeys';
 import type { Book, Category } from '@/features/library/catalog/types';
 
@@ -53,5 +54,16 @@ export function useCreateCategoryMutation() {
 export function useFetchBookFromUrlMutation() {
   return useMutation({
     mutationFn: ({ url, ai = false }: { url: string; ai?: boolean }) => fetchBookFromUrl(url, ai),
+  });
+}
+
+/**
+ * Mutation, nie query: wyszukiwanie to jawna akcja użytkownika kosztująca wywołanie modelu AI,
+ * więc nie trafia do cache i nie jest ponawiane przy remount/focus.
+ */
+export function useSearchBookByTextMutation() {
+  return useMutation({
+    mutationFn: (text: string) => searchBookByText(text),
+    retry: false,
   });
 }

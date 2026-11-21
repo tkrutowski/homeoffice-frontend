@@ -1,5 +1,5 @@
 <script setup lang="ts">
-  import { computed, nextTick, ref, watch } from 'vue';
+  import { computed, nextTick, type PropType, ref, watch } from 'vue';
   import OfficeButton from '@/components/OfficeButton.vue';
   import AddDialog from '@/components/AddDialog.vue';
   import UserBookFormFields from '@/features/library/shelf/UserBookFormFields.vue';
@@ -39,6 +39,17 @@
       type: Boolean,
       require: false,
       default: false,
+    },
+    // Podpowiedzi z wyszukiwania zdaniem: wartości domyślne przy dodawaniu nowej pozycji (nie przy edycji).
+    defaultEditionType: {
+      type: String as PropType<`${EditionType}` | null>,
+      required: false,
+      default: null,
+    },
+    defaultOwnershipStatus: {
+      type: String as PropType<`${OwnershipStatus}` | null>,
+      required: false,
+      default: null,
     },
   });
 
@@ -165,6 +176,12 @@
   watch(visible, (isVisible: boolean | undefined) => {
     if (isVisible && isEditEnabled.value) {
       void refetchUserbook();
+    }
+    if (isVisible && !props.isEdit) {
+      if (props.defaultEditionType) userbook.value.editionType = props.defaultEditionType as EditionType;
+      if (props.defaultOwnershipStatus) {
+        userbook.value.ownershipStatus = props.defaultOwnershipStatus as OwnershipStatus;
+      }
     }
   });
   const readingDateFrom = ref<Date | null>(null);
