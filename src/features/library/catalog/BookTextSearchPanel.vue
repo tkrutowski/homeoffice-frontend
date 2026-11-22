@@ -1,5 +1,5 @@
 <script setup lang="ts">
-  import { computed, nextTick, ref, watch, type ComponentPublicInstance } from 'vue';
+  import { computed, nextTick, ref, useId, watch, type ComponentPublicInstance } from 'vue';
   import OfficeIconButton from '@/components/OfficeIconButton.vue';
   import FormSectionCard from '@/components/FormSectionCard.vue';
   import SeriesAnswerView from '@/features/library/catalog/SeriesAnswerView.vue';
@@ -20,15 +20,35 @@
   /** Tekst zostaje w polu po wyszukaniu, żeby dało się go poprawić i wysłać ponownie. */
   const text = defineModel<string>('text', { default: '' });
 
-  const props = defineProps<{
-    /** Ostatnia odpowiedź backendu albo null, gdy jeszcze nie szukano. */
-    response: BookTextSearchResponse | null;
-    /** Trwa wyszukiwanie zdaniem. */
-    loading: boolean;
-    /** Trwa import książki po URL (wybrany kandydat / tom cyklu). */
-    importLoading: boolean;
-    importingUrl: string | null;
-  }>();
+  const props = withDefaults(
+    defineProps<{
+      /** Ostatnia odpowiedź backendu albo null, gdy jeszcze nie szukano. */
+      response: BookTextSearchResponse | null;
+      /** Trwa wyszukiwanie zdaniem. */
+      loading: boolean;
+      /** Trwa import książki po URL (wybrany kandydat / tom cyklu). */
+      importLoading: boolean;
+      importingUrl: string | null;
+      /** Klikalne przykłady zdań dopasowane do miejsca użycia (np. do wybranego cyklu). */
+      examples?: string[];
+      placeholder?: string;
+      /** Bez karty, tytułu i opisu - do osadzenia w oknie dialogowym albo w mniejszym miejscu. */
+      compact?: boolean;
+      /** Etykieta przycisku potwierdzenia kandydata (zależy od tego, co dzieje się po imporcie). */
+      confirmLabel?: string;
+    }>(),
+    {
+      examples: () => BOOK_SEARCH_EXAMPLES,
+      placeholder: 'Np. znajdź następną książkę z cyklu Bezimienny',
+      compact: false,
+      confirmLabel: 'Wypełnij formularz wybraną książką',
+    }
+  );
+
+  // Panel może wystąpić kilka razy na stronie (np. w oknie dialogowym) - unikalne id dla etykiet ARIA.
+  const uid = useId();
+  const inputId = `book-text-search-input-${uid}`;
+  const hintId = `book-text-search-hint-${uid}`;
 
   const emit = defineEmits<{
     search: [text: string];
@@ -156,30 +176,37 @@
 </script>
 
 <template>
-  <FormSectionCard
-    title="Wyszukiwanie zdaniem"
-    :icon="ChatBubbleLeftRightIcon"
-    description="Wpisz albo podyktuj, czego szukasz: książkę po tytule i autorze albo tomy cyklu."
-    class="mb-6"
+  <component
+    :is="compact ? 'div' : FormSectionCard"
+    v-bind="
+      compact
+        ? {}
+        : {
+            title: 'Wyszukiwanie zdaniem',
+            icon: ChatBubbleLeftRightIcon,
+            description: 'Wpisz albo podyktuj, czego szukasz: książkę po tytule i autorze albo tomy cyklu.',
+            class: 'mb-6',
+          }
+    "
   >
     <div class="flex flex-col gap-2">
-      <label class="text-sm text-surface-600 dark:text-surface-400" for="book-text-search-input">Zapytanie</label>
+      <label class="text-sm text-surface-600 dark:text-surface-400" :for="inputId">Zapytanie</label>
       <div class="flex items-center gap-2">
         <div
           class="min-w-0 flex-1 overflow-hidden rounded-lg border border-surface-300 bg-surface-0 transition-colors focus-within:border-primary dark:border-surface-600 dark:bg-surface-950"
           :class="{ 'border-red-500 dark:border-red-400': showEmptyError || isTooLong }"
         >
           <InputText
-            id="book-text-search-input"
+            :id="inputId"
             ref="inputRef"
             v-model="text"
-            placeholder="Np. znajdź następną książkę z cyklu Bezimienny"
+            :placeholder="placeholder"
             autocomplete="off"
             enterkeyhint="search"
             :disabled="busy"
             :readonly="isListening"
             :invalid="showEmptyError || isTooLong"
-            aria-describedby="book-text-search-hint"
+            :aria-describedby="hintId"
             :pt="ptFieldInputTextInField"
             class="w-full"
             @keydown.enter.prevent="submit"
@@ -211,7 +238,7 @@
         />
       </div>
 
-      <div id="book-text-search-hint" class="flex items-start justify-between gap-3 text-sm">
+      <div :id="hintId" class="flex items-start justify-between gap-3 text-sm">
         <div class="min-w-0">
           <p v-if="showEmptyError" class="text-red-600 dark:text-red-400">Wpisz albo podyktuj zapytanie.</p>
           <p v-else-if="isTooLong" class="text-red-600 dark:text-red-400">
@@ -235,9 +262,9 @@
       </p>
       <p v-if="speechError" role="alert" class="text-sm text-red-600 dark:text-red-400">{{ speechError }}</p>
 
-      <div class="mt-1 flex flex-wrap gap-2" role="group" aria-label="Przykłady zapytań">
+      <div v-if="examples.length > 0" class="mt-1 flex flex-wrap gap-2" role="group" aria-label="Przykłady zapytań">
         <button
-          v-for="example in BOOK_SEARCH_EXAMPLES"
+          v-for="example in examples"
           :key="example"
           type="button"
           class="rounded-full border border-surface-300 bg-surface-0 px-3 py-1 text-left text-sm text-surface-700 transition-colors hover:border-primary hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60 dark:border-surface-600 dark:bg-surface-950 dark:text-surface-200"
@@ -357,7 +384,7 @@
                 Pobieranie z BookBeat trwa dłużej (nawet do 90 s).
               </p>
               <Button
-                label="Wypełnij formularz wybraną książką"
+                :label="confirmLabel"
                 icon="pi pi-download"
                 :loading="importLoading"
                 :disabled="selectedCandidate === null || busy"
@@ -385,5 +412,5 @@
         </template>
       </div>
     </div>
-  </FormSectionCard>
+  </component>
 </template>

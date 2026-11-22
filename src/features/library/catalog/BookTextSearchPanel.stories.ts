@@ -10,6 +10,7 @@ import {
   mockTextSearchSeriesNext,
   mockTextSearchTitleNotRecognized,
 } from '@/features/library/_shared/storybook/fixtures';
+import { buildSeriesExamples } from '@/features/library/catalog/bookSearchMessages';
 import type { Meta, StoryObj } from '@storybook/vue3-vite';
 
 const meta = {
@@ -84,4 +85,15 @@ export const SeriesAll: Story = {
 
 export const SeriesAmbiguous: Story = {
   args: { text: 'Znajdź następną książkę z cyklu Bezimienny', response: mockTextSearchSeriesAmbiguous },
+};
+
+/** Wariant do okna dialogowego (widok cykli): bez karty, przykłady i placeholder dla wybranego cyklu. */
+export const CompactForSeries: Story = {
+  args: {
+    compact: true,
+    examples: buildSeriesExamples('Bezimienny'),
+    placeholder: 'Np. znajdź następną książkę z cyklu bezimienny',
+    confirmLabel: 'Dodaj wybraną książkę do biblioteki',
+    response: mockTextSearchSeriesNext,
+  },
 };

@@ -19,6 +19,13 @@ export const BOOK_SEARCH_EXAMPLES: string[] = [
   'Znajdź następną książkę z cyklu Bezimienny',
 ];
 
+/** Przykłady dla konkretnego cyklu (widok cykli) - te same zdania, co przyciski szybkich pytań. */
+export function buildSeriesExamples(seriesTitle: string): string[] {
+  return (['SERIES_NEXT', 'SERIES_UNREAD', 'SERIES_ALL'] as const).map(intent =>
+    buildSeriesSentence(intent, seriesTitle)
+  );
+}
+
 /** Nazwy serwisów źródłowych do wyświetlenia. */
 const BOOK_SOURCE_LABELS: Record<string, string> = {
   lubimyczytac: 'lubimyczytac.pl',

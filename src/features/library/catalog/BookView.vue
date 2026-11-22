@@ -22,12 +22,12 @@
     useCreateBookMutation,
     useCreateCategoryMutation,
     useFetchBookFromUrlMutation,
-    useSearchBookByTextMutation,
     useUpdateBookMutation,
   } from '@/features/library/catalog/queries/useBooksMutations';
   import BookTextSearchPanel from '@/features/library/catalog/BookTextSearchPanel.vue';
-  import { BOOK_SEARCH_MAX_LENGTH } from '@/features/library/catalog/bookSearchMessages';
-  import type { BookShelfHints, BookTextSearchResponse } from '@/features/library/catalog/types';
+  import { useBookTextSearch } from '@/features/library/catalog/useBookTextSearch';
+  import { readBookImportQuery } from '@/features/library/catalog/bookImportRoute';
+  import type { BookShelfHints } from '@/features/library/catalog/types';
   import { useSeriesListQuery } from '@/features/library/series/queries/useSeriesQueries';
   import { useCreateSeriesMutation } from '@/features/library/series/queries/useSeriesMutations';
   import { useAuthorsListQuery } from '@/features/library/authors/queries/useAuthorsQueries';
@@ -418,6 +418,7 @@
       selectedCategories.value = mapToExistingCategories(book.value.categories);
       selectedSeries.value = book.value.series;
     }
+    void consumeImportQuery();
   });
 
   function applyLoadedBook() {
@@ -682,45 +683,55 @@
   //
   //----------------------------------------------TEXT SEARCH----------------------------------------
   //
-  const searchText = ref<string>('');
-  const textSearchResponse = ref<BookTextSearchResponse | null>(null);
-  const { mutateAsync: searchBookByText, isPending: textSearchLoading } = useSearchBookByTextMutation();
+  const {
+    text: searchText,
+    response: textSearchResponse,
+    loading: textSearchLoading,
+    shelfHints: textSearchShelfHints,
+    search: searchBookByText,
+  } = useBookTextSearch({ blocked: () => btnSearchDisabled.value });
 
-  async function findBookByText(text: string) {
-    const query = text.trim();
-    if (query.length === 0 || query.length > BOOK_SEARCH_MAX_LENGTH) return;
-    // Jedna akcja użytkownika = jedno żądanie; bez równoległych wywołań modelu.
-    if (textSearchLoading.value || btnSearchDisabled.value) return;
-    try {
-      textSearchResponse.value = await searchBookByText(query);
-    } catch (reason) {
-      const axiosError = reason as AxiosError;
-      if (axiosError.response?.status === 503) {
-        toast.add({
-          severity: 'warn',
-          summary: 'Asystent AI',
-          detail: 'Asystent AI jest chwilowo niedostępny. Użyj importu z adresu URL.',
-          life: 6000,
-        });
-      } else {
-        toast.add({
-          severity: 'error',
-          summary: 'Błąd',
-          detail: UtilsService.getApiErrorMessage(reason, 'Błąd podczas wyszukiwania książki...'),
-          life: 5000,
-        });
-      }
-    }
+  function findBookByText(text: string) {
+    void searchBookByText(text);
   }
 
   /** Wybrany kandydat albo tom cyklu: ten sam import po URL co w panelu „Import z URL”. */
   function importFromTextSearch(url: string) {
-    const query = textSearchResponse.value?.query;
-    void importBookFromUrl(url, false, {
-      editionType: query?.editionType ?? null,
-      ownershipStatus: query?.ownershipStatus ?? null,
+    void importBookFromUrl(url, false, { ...textSearchShelfHints.value });
+  }
+
+  /** Słowniki muszą być wczytane przed importem - inaczej istniejący autor / cykl trafi do okna „Dodaj”. */
+  function whenDictionariesLoaded(): Promise<void> {
+    const loaded = () => !loadingAuthors.value && !loadingSeries.value && !loadingCategories.value;
+    if (loaded()) return Promise.resolve();
+    return new Promise(resolve => {
+      const stop = watch(loaded, isLoaded => {
+        if (!isLoaded) return;
+        stop();
+        resolve();
+      });
     });
   }
+
+  /**
+   * Import zlecony z innego widoku (`bookImportLocation`, np. tom cyklu w widoku cykli).
+   * Query jest od razu czyszczone, żeby odświeżenie strony nie importowało ponownie.
+   */
+  async function consumeImportQuery() {
+    if (isEdit.value) return;
+    const request = readBookImportQuery(route.query);
+    if (!request) return;
+    await router.replace({ query: {} });
+    await whenDictionariesLoaded();
+    await importBookFromUrl(request.url, false, request.hints);
+  }
+
+  watch(
+    () => route.query.importUrl,
+    value => {
+      if (value && route.name === 'Book') void consumeImportQuery();
+    }
+  );
 
   function openBookInLibrary(bookId: number) {
     void router.push({ name: 'Book', params: { isEdit: 'true', bookId } });

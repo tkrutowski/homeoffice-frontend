@@ -24,6 +24,7 @@
   import type { AxiosError } from 'axios';
   import AddEditUserBookDialog from '@/features/library/shelf/AddEditUserBookDialog.vue';
   import NewBookDialog from '@/features/library/catalog/NewBookDialog.vue';
+  import SeriesAssistant from '@/features/library/series/SeriesAssistant.vue';
   import legimiLogo from '@/assets/images/legimi.png';
   import upolujebookaLogo from '@/assets/images/upolujebooka.png';
   import lubimyczytacLogo from '@/assets/images/lubimyczytac.png';
@@ -424,16 +425,19 @@
 
       <!-- Books container: bez display:flex na zewnątrz — brak rozciągania kart na wysokość kolumny -->
       <div class="min-h-0 min-w-0 w-2/3 flex-1 overflow-y-auto p-4">
-        <div v-if="selectedSeries" class="flex flex-wrap content-start items-start gap-4">
-          <BookSmall
-            v-for="book in seriesBooks"
-            :key="book.id"
-            :book="book"
-            @new-userbook="addUserbook"
-            @exist-userbook="addUserbook"
-            @new-book="addBook"
-          />
-        </div>
+        <template v-if="selectedSeries">
+          <SeriesAssistant :series="selectedSeries" />
+          <div class="flex flex-wrap content-start items-start gap-4">
+            <BookSmall
+              v-for="book in seriesBooks"
+              :key="book.id"
+              :book="book"
+              @new-userbook="addUserbook"
+              @exist-userbook="addUserbook"
+              @new-book="addBook"
+            />
+          </div>
+        </template>
         <div v-else class="flex items-center justify-center h-full text-lg text-gray-500">
           Wybierz cykl, aby zobaczyć książki z tego cyklu
         </div>
