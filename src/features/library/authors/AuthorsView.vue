@@ -329,8 +329,8 @@
         <NewBookDialog
           v-model:visible="showAddNewBookDialog"
           :book-to-add="bookToAdd"
-          @save="afterSavedBook"
-          @cancel="showAddNewBookDialog = false"
+          @saved="afterSavedBook"
+          @close="showAddNewBookDialog = false"
         />
 
         <Panel class="authors-panel my-3 mx-2 flex min-h-0 flex-1 flex-col overflow-hidden">

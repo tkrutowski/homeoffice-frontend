@@ -11,19 +11,28 @@ import {
 } from '@/features/library/catalog/api/booksApi';
 import { libraryKeys, type BookPageParams } from '@/features/library/_shared/queryKeys';
 import type { AudiobookAvailabilityResponse } from '@/features/library/shelf/types';
+import { bindQueryArgs } from '@/config/bindQueryArgs';
 
 export function useBooksPageQuery(params: MaybeRefOrGetter<BookPageParams>) {
+  const { queryKey, argsFor } = bindQueryArgs(
+    () => libraryKeys.books.page(toValue(params)),
+    () => [toValue(params)] as const
+  );
   return useQuery({
-    queryKey: computed(() => libraryKeys.books.page(toValue(params))),
-    queryFn: () => fetchBooksPage(toValue(params)),
+    queryKey,
+    queryFn: ({ queryKey }) => fetchBooksPage(...argsFor(queryKey)),
     refetchOnWindowFocus: false,
   });
 }
 
 export function useBookQuery(bookId: MaybeRefOrGetter<number>, enabled: MaybeRefOrGetter<boolean> = true) {
+  const { queryKey, argsFor } = bindQueryArgs(
+    () => libraryKeys.books.detail(toValue(bookId)),
+    () => [toValue(bookId)] as const
+  );
   return useQuery({
-    queryKey: computed(() => libraryKeys.books.detail(toValue(bookId))),
-    queryFn: () => fetchBook(toValue(bookId)),
+    queryKey,
+    queryFn: ({ queryKey }) => fetchBook(...argsFor(queryKey)),
     enabled: computed(() => toValue(enabled) && toValue(bookId) > 0),
   });
 }
@@ -36,17 +45,25 @@ export function useCategoriesQuery() {
 }
 
 export function useBooksByAuthorQuery(authorId: MaybeRefOrGetter<number>, enabled: MaybeRefOrGetter<boolean> = true) {
+  const { queryKey, argsFor } = bindQueryArgs(
+    () => libraryKeys.books.byAuthor(toValue(authorId)),
+    () => [toValue(authorId)] as const
+  );
   return useQuery({
-    queryKey: computed(() => libraryKeys.books.byAuthor(toValue(authorId))),
-    queryFn: () => fetchBooksByAuthor(toValue(authorId)),
+    queryKey,
+    queryFn: ({ queryKey }) => fetchBooksByAuthor(...argsFor(queryKey)),
     enabled: computed(() => toValue(enabled) && toValue(authorId) > 0),
   });
 }
 
 export function useBooksInSeriesQuery(seriesId: MaybeRefOrGetter<number>, enabled: MaybeRefOrGetter<boolean> = true) {
+  const { queryKey, argsFor } = bindQueryArgs(
+    () => libraryKeys.books.bySeries(toValue(seriesId)),
+    () => [toValue(seriesId)] as const
+  );
   return useQuery({
-    queryKey: computed(() => libraryKeys.books.bySeries(toValue(seriesId))),
-    queryFn: () => fetchBooksInSeries(toValue(seriesId)),
+    queryKey,
+    queryFn: ({ queryKey }) => fetchBooksInSeries(...argsFor(queryKey)),
     enabled: computed(() => toValue(enabled) && toValue(seriesId) > 0),
   });
 }
@@ -56,9 +73,13 @@ export function useNewBooksInSeriesQuery(
   url: MaybeRefOrGetter<string>,
   enabled: MaybeRefOrGetter<boolean> = true
 ) {
+  const { queryKey, argsFor } = bindQueryArgs(
+    () => libraryKeys.books.newBySeries(toValue(seriesId), toValue(url)),
+    () => [toValue(seriesId), toValue(url)] as const
+  );
   return useQuery({
-    queryKey: computed(() => libraryKeys.books.newBySeries(toValue(seriesId), toValue(url))),
-    queryFn: () => fetchNewBooksInSeries(toValue(seriesId), toValue(url)),
+    queryKey,
+    queryFn: ({ queryKey }) => fetchNewBooksInSeries(...argsFor(queryKey)),
     enabled: computed(() => toValue(enabled) && toValue(seriesId) > 0 && toValue(url).length > 0),
   });
 }
@@ -68,9 +89,13 @@ export function useAudiobookAvailabilityQuery(
   enabled: MaybeRefOrGetter<boolean> = true,
   options?: Partial<UseQueryOptions<AudiobookAvailabilityResponse | null>>
 ) {
+  const { queryKey, argsFor } = bindQueryArgs(
+    () => libraryKeys.books.audiobookAvailability(toValue(bookId)),
+    () => [toValue(bookId)] as const
+  );
   return useQuery({
-    queryKey: computed(() => libraryKeys.books.audiobookAvailability(toValue(bookId))),
-    queryFn: () => fetchAudiobookAvailability(toValue(bookId)),
+    queryKey,
+    queryFn: ({ queryKey }) => fetchAudiobookAvailability(...argsFor(queryKey)),
     enabled: computed(() => toValue(enabled) && toValue(bookId) > 0),
     ...options,
   });

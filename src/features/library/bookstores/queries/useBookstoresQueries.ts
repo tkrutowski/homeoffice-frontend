@@ -3,6 +3,7 @@ import { computed, toValue, type MaybeRefOrGetter } from 'vue';
 import { fetchBookstore, fetchBookstores } from '@/features/library/bookstores/api/bookstoresApi';
 import { libraryKeys } from '@/features/library/_shared/queryKeys';
 import type { Bookstore } from '@/features/library/bookstores/types';
+import { bindQueryArgs } from '@/config/bindQueryArgs';
 
 export function useBookstoresQuery() {
   return useQuery({
@@ -12,9 +13,13 @@ export function useBookstoresQuery() {
 }
 
 export function useBookstoreQuery(bookstoreId: MaybeRefOrGetter<number>, enabled: MaybeRefOrGetter<boolean> = true) {
+  const { queryKey, argsFor } = bindQueryArgs(
+    () => libraryKeys.bookstores.detail(toValue(bookstoreId)),
+    () => [toValue(bookstoreId)] as const
+  );
   return useQuery({
-    queryKey: computed(() => libraryKeys.bookstores.detail(toValue(bookstoreId))),
-    queryFn: () => fetchBookstore(toValue(bookstoreId)),
+    queryKey,
+    queryFn: ({ queryKey }) => fetchBookstore(...argsFor(queryKey)),
     enabled: computed(() => toValue(enabled) && toValue(bookstoreId) > 0),
   });
 }

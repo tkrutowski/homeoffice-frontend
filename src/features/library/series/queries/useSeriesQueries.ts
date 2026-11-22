@@ -3,6 +3,7 @@ import { computed, toValue, type MaybeRefOrGetter } from 'vue';
 import { fetchSeries, fetchSeriesList } from '@/features/library/series/api/seriesApi';
 import { libraryKeys } from '@/features/library/_shared/queryKeys';
 import type { Series } from '@/features/library/series/types';
+import { bindQueryArgs } from '@/config/bindQueryArgs';
 
 export function useSeriesListQuery() {
   return useQuery({
@@ -12,9 +13,13 @@ export function useSeriesListQuery() {
 }
 
 export function useSeriesQuery(seriesId: MaybeRefOrGetter<number>, enabled: MaybeRefOrGetter<boolean> = true) {
+  const { queryKey, argsFor } = bindQueryArgs(
+    () => libraryKeys.series.detail(toValue(seriesId)),
+    () => [toValue(seriesId)] as const
+  );
   return useQuery({
-    queryKey: computed(() => libraryKeys.series.detail(toValue(seriesId))),
-    queryFn: () => fetchSeries(toValue(seriesId)),
+    queryKey,
+    queryFn: ({ queryKey }) => fetchSeries(...argsFor(queryKey)),
     enabled: computed(() => toValue(enabled) && toValue(seriesId) > 0),
   });
 }

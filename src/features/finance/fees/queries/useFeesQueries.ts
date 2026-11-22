@@ -8,18 +8,27 @@ import {
 } from '@/features/finance/fees/api/feesApi';
 import { financeKeys, type FeePageParams } from '@/features/finance/_shared/queryKeys';
 import type { StatusType } from '@/types/StatusType';
+import { bindQueryArgs } from '@/config/bindQueryArgs';
 
 export function useFeesPageQuery(params: MaybeRefOrGetter<FeePageParams>) {
+  const { queryKey, argsFor } = bindQueryArgs(
+    () => financeKeys.fees.page(toValue(params)),
+    () => [toValue(params)] as const
+  );
   return useQuery({
-    queryKey: computed(() => financeKeys.fees.page(toValue(params))),
-    queryFn: () => fetchFeesPage(toValue(params)),
+    queryKey,
+    queryFn: ({ queryKey }) => fetchFeesPage(...argsFor(queryKey)),
   });
 }
 
 export function useFeeQuery(feeId: MaybeRefOrGetter<number>, enabled: MaybeRefOrGetter<boolean> = true) {
+  const { queryKey, argsFor } = bindQueryArgs(
+    () => financeKeys.fees.detail(toValue(feeId)),
+    () => [toValue(feeId)] as const
+  );
   return useQuery({
-    queryKey: computed(() => financeKeys.fees.detail(toValue(feeId))),
-    queryFn: () => fetchFee(toValue(feeId)),
+    queryKey,
+    queryFn: ({ queryKey }) => fetchFee(...argsFor(queryKey)),
     enabled: computed(() => toValue(enabled) && toValue(feeId) > 0),
   });
 }
@@ -37,9 +46,13 @@ export function useFeesByYearStatusUserQuery(
   userId: MaybeRefOrGetter<number | undefined> = undefined,
   enabled: MaybeRefOrGetter<boolean> = true
 ) {
+  const { queryKey, argsFor } = bindQueryArgs(
+    () => financeKeys.fees.byYearStatusUser(toValue(year), toValue(status), toValue(userId)),
+    () => [toValue(year), toValue(status), toValue(userId)] as const
+  );
   return useQuery({
-    queryKey: computed(() => financeKeys.fees.byYearStatusUser(toValue(year), toValue(status), toValue(userId))),
-    queryFn: () => fetchFeesByYearAndStatusAndUser(toValue(year), toValue(status), toValue(userId)),
+    queryKey,
+    queryFn: ({ queryKey }) => fetchFeesByYearAndStatusAndUser(...argsFor(queryKey)),
     enabled: computed(() => toValue(enabled)),
   });
 }

@@ -130,6 +130,7 @@ src/
 - `staleTime` marks data stale — it does **not** poll every 60s; refetch happens on remount/focus/invalidate
 - Auth: `queryClient.clear()` on **login** and **logout** (not on token refresh) in `stores/authorization.ts`
 - Bearer token stays in Axios interceptor — never put tokens in `queryKey`
+- Parametrized queries: build key + args with `bindQueryArgs` (`src/config/bindQueryArgs.ts`) and call `queryFn: ({ queryKey }) => fetchX(...argsFor(queryKey))` — **never** `queryFn: () => fetchX(toValue(id))`. A shared key refetched after `invalidateQueries` would otherwise run with another observer's current (changed) params and store the wrong data under the key (seen: shelf dialog zeroing `bookId` → `check?id=0` cached under the book's key)
 - Prefetch dictionaries on module entry via `UtilsService`:
   - `getTypesForLibrary()` — bookstores
   - `getTypesForFinance()` — cards, transaction categories/labels (+ firms Pinia if empty)
