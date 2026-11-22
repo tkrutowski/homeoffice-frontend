@@ -9,6 +9,8 @@ import type { BookShelfHints } from '@/features/library/catalog/types';
 const QUERY_URL = 'importUrl';
 const QUERY_EDITION = 'editionType';
 const QUERY_OWNERSHIP = 'ownershipStatus';
+/** Strona, z której przyszedł użytkownik (np. półka) - „Wróć” i powrót po zapisie zamiast listy książek. */
+const QUERY_RETURN_TO = 'returnTo';
 
 const EDITION_TYPES: readonly NonNullable<BookShelfHints['editionType']>[] = ['BOOK', 'EBOOK', 'AUDIOBOOK'];
 const OWNERSHIP_STATUSES: readonly NonNullable<BookShelfHints['ownershipStatus']>[] = ['HAVE', 'WANT', 'READ_ONLY'];
@@ -18,11 +20,27 @@ export interface BookImportRequest {
   hints: BookShelfHints;
 }
 
-export function bookImportLocation(url: string, hints: BookShelfHints): RouteLocationRaw {
+export function bookImportLocation(url: string, hints: BookShelfHints, returnTo?: string): RouteLocationRaw {
   const query: Record<string, string> = { [QUERY_URL]: url };
   if (hints.editionType) query[QUERY_EDITION] = hints.editionType;
   if (hints.ownershipStatus) query[QUERY_OWNERSHIP] = hints.ownershipStatus;
+  if (returnTo) query[QUERY_RETURN_TO] = returnTo;
   return { name: 'Book', params: { isEdit: 'false', bookId: 0 }, query };
+}
+
+/** Edycja książki z powrotem na stronę, z której ją otwarto. */
+export function bookEditLocation(bookId: number, returnTo?: string): RouteLocationRaw {
+  return {
+    name: 'Book',
+    params: { isEdit: 'true', bookId },
+    query: returnTo ? { [QUERY_RETURN_TO]: returnTo } : {},
+  };
+}
+
+/** Tylko ścieżki wewnątrz aplikacji (`/…`, nie `//host`) - parametr z adresu nie może przekierować na zewnątrz. */
+export function readReturnTo(query: LocationQuery): string | null {
+  const value = firstValue(query[QUERY_RETURN_TO]);
+  return value !== null && value.startsWith('/') && !value.startsWith('//') ? value : null;
 }
 
 function firstValue(value: LocationQuery[string] | undefined): string | null {

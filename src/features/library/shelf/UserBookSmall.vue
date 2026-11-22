@@ -4,6 +4,7 @@
   import OfficeIconButton from '@/components/OfficeIconButton.vue';
   import SeriesCarouselInfoDialog from '@/features/library/series/SeriesCarouselInfoDialog.vue';
   import { TranslationService } from '@/service/TranslationService.ts';
+  import { hasSupportedSeriesSource } from '@/features/library/series/seriesSource';
   import moment from 'moment';
 
   const props = defineProps({
@@ -11,11 +12,20 @@
       type: Object as PropType<UserBook>,
       required: true,
     },
+    /** Przycisk „Co dalej w cyklu?” (asystent AI) - tylko tam, gdzie ma sens (półka „Czytam teraz”). */
+    showNextInSeries: {
+      type: Boolean,
+      default: false,
+    },
   });
   const emit = defineEmits<{
     (e: 'edit', userbook: UserBook): void;
     (e: 'delete', userbook: UserBook): void;
+    (e: 'nextInSeries', userbook: UserBook): void;
   }>();
+  const canAskNextInSeries = computed(
+    () => props.showNextInSeries && hasSupportedSeriesSource(props.userbook.book?.series)
+  );
   const seriesCal = computed(() => {
     const tempSeries = props.userbook?.book?.series;
     if (tempSeries && tempSeries.title?.length > 21) {
@@ -56,12 +66,21 @@
     }"
   >
     <template #header>
-      <div class="flex flex-row justify-between dark:bg-surface-700 bg-surface-200 rounded-t-2xl">
-        <p class="p-3 text-primary text-2xl font-medium">
+      <div class="flex flex-row justify-between gap-1 dark:bg-surface-700 bg-surface-200 rounded-t-2xl">
+        <!-- Etykieta się skraca, ikony nie - przy czterech akcjach kosz nie może wypaść poza kartę. -->
+        <p class="min-w-0 truncate p-3 text-primary text-2xl font-medium">
           {{ TranslationService.translateEnum('EditionType', userbook.editionType) }}
         </p>
 
-        <div class="flex flex-row items-center gap-2">
+        <div class="flex shrink-0 flex-row items-center gap-1">
+          <OfficeIconButton
+            v-if="canAskNextInSeries"
+            title="Co dalej w cyklu? Zapytaj asystenta AI o następny tom"
+            aria-label="Co dalej w cyklu?"
+            icon="pi pi-forward"
+            class="pr-0 text-primary-500"
+            @click="emit('nextInSeries', userbook)"
+          />
           <OfficeIconButton
             v-if="userbook.book?.series"
             title="Wyświetl książki w serii"

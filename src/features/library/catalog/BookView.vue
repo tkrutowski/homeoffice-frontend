@@ -26,7 +26,7 @@
   } from '@/features/library/catalog/queries/useBooksMutations';
   import BookTextSearchPanel from '@/features/library/catalog/BookTextSearchPanel.vue';
   import { useBookTextSearch } from '@/features/library/catalog/useBookTextSearch';
-  import { readBookImportQuery } from '@/features/library/catalog/bookImportRoute';
+  import { readBookImportQuery, readReturnTo } from '@/features/library/catalog/bookImportRoute';
   import type { BookShelfHints } from '@/features/library/catalog/types';
   import { useSeriesListQuery } from '@/features/library/series/queries/useSeriesQueries';
   import { useCreateSeriesMutation } from '@/features/library/series/queries/useSeriesMutations';
@@ -393,7 +393,7 @@
           life: 3000,
         });
         setTimeout(() => {
-          router.push({ name: 'Books' });
+          leaveForm();
         }, 3000);
       } catch (reason) {
         const axiosError = reason as AxiosError;
@@ -408,8 +408,24 @@
     }
   }
 
+  //
+  //--------------------------------------------RETURN TO (asystent AI, półka)----------------------------------------
+  //
+  /** Strona, z której otwarto formularz (`?returnTo=`); null = zwykłe wejście, po zapisie lista książek. */
+  const returnTo = ref<string | null>(null);
+
+  function captureReturnTo() {
+    returnTo.value = readReturnTo(route.query);
+  }
+
+  /** „Wróć” i koniec zapisu: na stronę, z której przyszedł użytkownik, albo na listę książek. */
+  function leaveForm() {
+    void router.push(returnTo.value ?? { name: 'Books' });
+  }
+
   //---------------------------------------------MOUNTED--------------------------------------------
   onMounted(() => {
+    captureReturnTo();
     isEdit.value = route.params.isEdit === 'true';
     const bookId = routeBookId.value;
     if (!isEdit.value && bookId === -1) {
@@ -534,6 +550,7 @@
   function cancelAddToShelf() {
     showAddToShelfConfirmation.value = false;
     resetForm();
+    if (returnTo.value) leaveForm();
   }
 
   function confirmAddToShelf() {
@@ -567,11 +584,13 @@
         });
     }
     resetForm();
+    if (returnTo.value) leaveForm();
   }
 
   function onUserbookCancel() {
     showUserbookDialog.value = false;
     resetForm();
+    if (returnTo.value) leaveForm();
   }
 
   async function saveCategory(name: string) {
@@ -721,7 +740,8 @@
     if (isEdit.value) return;
     const request = readBookImportQuery(route.query);
     if (!request) return;
-    await router.replace({ query: {} });
+    // Zostaw tylko `returnTo` - „Wróć” ma działać także po odświeżeniu strony.
+    await router.replace({ query: returnTo.value ? { returnTo: returnTo.value } : {} });
     await whenDictionariesLoaded();
     await importBookFromUrl(request.url, false, request.hints);
   }
@@ -729,7 +749,9 @@
   watch(
     () => route.query.importUrl,
     value => {
-      if (value && route.name === 'Book') void consumeImportQuery();
+      if (!value || route.name !== 'Book') return;
+      captureReturnTo();
+      void consumeImportQuery();
     }
   );
 
@@ -743,6 +765,7 @@
     () => [route.params.isEdit, route.params.bookId],
     () => {
       if (route.name !== 'Book') return;
+      captureReturnTo();
       isEdit.value = route.params.isEdit === 'true';
       textSearchResponse.value = null;
       resetForm();
@@ -914,6 +937,14 @@
           />
 
           <div class="mt-8 flex flex-row justify-end gap-2">
+            <OfficeButton
+              v-if="returnTo"
+              text="Wróć"
+              type="button"
+              btn-type="office-regular"
+              title="Zamknij bez zapisywania i wróć na poprzednią stronę"
+              @click="leaveForm"
+            />
             <OfficeButton v-if="!isEdit" text="Reset" type="button" btn-type="office-regular" @click="resetForm()" />
             <OfficeButton
               text="zapisz"

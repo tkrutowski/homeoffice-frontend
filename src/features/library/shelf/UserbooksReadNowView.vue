@@ -3,8 +3,8 @@
   import MainPageShell from '@/components/layout/MainPageShell.vue';
   import UserBookSmall from '@/features/library/shelf/UserBookSmall.vue';
   import AddEditUserBookDialog from '@/features/library/shelf/AddEditUserBookDialog.vue';
-  import { computed, ref } from 'vue';
-  import type { UserBook } from '@/features/library/shelf/types';
+  import { computed, nextTick, ref } from 'vue';
+  import type { Series, UserBook } from '@/features/library/shelf/types';
   import { ReadingStatus } from '@/features/library/shelf/types';
   import { useUserbooksByStatusQuery } from '@/features/library/shelf/queries/useUserbooksQueries';
   import {
@@ -16,6 +16,8 @@
   import { useToast } from 'primevue/usetoast';
   import ConfirmationDialog from '@/components/ConfirmationDialog.vue';
   import type { AxiosError } from 'axios';
+  import SeriesAssistantDialog from '@/features/library/series/SeriesAssistantDialog.vue';
+  import { hasSupportedSeriesSource } from '@/features/library/series/seriesSource';
 
   const toast = useToast();
 
@@ -37,6 +39,8 @@
   const submitEditUserbook = async (newUserbook: UserBook) => {
     showUserbookDialog.value = false;
     if (newUserbook) {
+      // Status sprzed edycji: karta pochodzi z listy „Czytam teraz”.
+      const wasReading = tempUserbook.value?.readingStatus === ReadingStatus.READ_NOW;
       try {
         await updateUserbookMutation.mutateAsync(newUserbook);
         toast.add({
@@ -45,6 +49,15 @@
           detail: 'Zaaktualizowano książkę na półce: ' + newUserbook.book?.title,
           life: 3000,
         });
+        const series = newUserbook.book?.series;
+        if (
+          wasReading &&
+          newUserbook.readingStatus === ReadingStatus.READ &&
+          series &&
+          hasSupportedSeriesSource(series)
+        ) {
+          offerNextInSeries(newUserbook, series);
+        }
       } catch (reason) {
         toast.add({
           severity: 'error',
@@ -55,6 +68,42 @@
       }
     }
   };
+  //
+  //-------------------------------------------------CO DALEJ W CYKLU (asystent AI)----------------------------------
+  //
+  const assistantDialogRef = ref<InstanceType<typeof SeriesAssistantDialog> | null>(null);
+  const showAssistantDialog = ref(false);
+  const assistantSeries = ref<Series | null>(null);
+
+  /** Pytanie o następny tom; tom READING liczy się w backendzie jak przeczytany, więc „następny” = po bieżącym. */
+  async function askNextInSeries(userbook: UserBook) {
+    const series = userbook.book?.series;
+    if (!series) return;
+    assistantSeries.value = series;
+    // Zmiana cyklu czyści poprzednią odpowiedź w oknie - poczekaj na to przed wysłaniem pytania.
+    await nextTick();
+    assistantDialogRef.value?.askAbout('SERIES_NEXT');
+  }
+
+  // Po oznaczeniu książki jako przeczytanej: propozycja, nie automat - każde pytanie kosztuje model AI.
+  const showNextInSeriesConfirmation = ref(false);
+  const finishedUserbook = ref<UserBook | null>(null);
+  const nextInSeriesMessage = computed(() => {
+    const book = finishedUserbook.value?.book;
+    if (!book?.series) return '';
+    return `Skończona: <b>${book.title}</b>. Sprawdzić, jaki jest następny tom cyklu <b>${book.series.title}</b>?`;
+  });
+
+  function offerNextInSeries(userbook: UserBook, series: Series) {
+    finishedUserbook.value = { ...userbook, book: userbook.book ? { ...userbook.book, series } : null };
+    showNextInSeriesConfirmation.value = true;
+  }
+
+  function confirmNextInSeries() {
+    showNextInSeriesConfirmation.value = false;
+    if (finishedUserbook.value) void askNextInSeries(finishedUserbook.value);
+  }
+
   //
   //-------------------------------------------------USERBOOK DELETE -------------------------------------------------
   //
@@ -106,6 +155,15 @@
     @cancel="showDeleteConfirmationDialog = false"
   />
 
+  <ConfirmationDialog
+    v-model:visible="showNextInSeriesConfirmation"
+    :msg="nextInSeriesMessage"
+    label="Sprawdź następny tom"
+    @save="confirmNextInSeries"
+    @cancel="showNextInSeriesConfirmation = false"
+  />
+  <SeriesAssistantDialog ref="assistantDialogRef" v-model:visible="showAssistantDialog" :series="assistantSeries" />
+
   <MainPageShell>
     <template #top>
       <TheMenuLibrary />
@@ -121,7 +179,13 @@
 
       <div class="flex flex-row flex-wrap justify-center">
         <div v-for="ub in userbooks" :key="ub.id">
-          <UserBookSmall :userbook="ub" @edit="editUserbook" @delete="confirmDelete" />
+          <UserBookSmall
+            :userbook="ub"
+            show-next-in-series
+            @edit="editUserbook"
+            @delete="confirmDelete"
+            @next-in-series="askNextInSeries"
+          />
         </div>
       </div>
     </div>
