@@ -7,6 +7,7 @@
   import { libraryKeys } from '@/features/library/_shared/queryKeys';
   import OfficeIconButton from '@/components/OfficeIconButton.vue';
   import { useHoverMenubar } from '@/composables/useHoverMenubar';
+  import LibraryAskDialog from '@/features/library/home/LibraryAskDialog.vue';
 
   const authorizationStore = useAuthorizationStore();
   const route = useRoute();
@@ -23,6 +24,10 @@
     if (route.path.includes('/library/series')) return 'book';
     return null; // Jeśli nie pasuje do żadnego menu
   });
+
+  // Na tablicy jest już panel „Zapytaj bibliotekę” - przycisk w menu byłby duplikatem.
+  const showAskButton = computed(() => authorizationStore.hasAccessLibrary && activeMenu.value !== 'dashboard');
+  const showAskDialog = ref(false);
 
   const libraryFetchingCount = useIsFetching({ queryKey: libraryKeys.all });
   const allLoading = computed(() => libraryFetchingCount.value > 0);
@@ -162,7 +167,16 @@
 <template>
   <Menubar ref="menubarRef" :model="items" @mouseleave="onMenuMouseLeave">
     <template #end>
-      <div class="flex flex-row gap-4">
+      <div class="flex flex-row items-center gap-4">
+        <Button
+          v-if="showAskButton"
+          label="Zapytaj AI"
+          icon="pi pi-sparkles"
+          size="small"
+          outlined
+          title="Zapytaj asystenta AI o książkę albo tomy cyklu"
+          @click="showAskDialog = true"
+        />
         <OfficeIconButton
           class="cursor-default text-green-500"
           icon="pi pi-check-square"
@@ -187,4 +201,5 @@
       </div>
     </template>
   </Menubar>
+  <LibraryAskDialog v-if="showAskButton" v-model:visible="showAskDialog" />
 </template>

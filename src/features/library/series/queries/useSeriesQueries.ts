@@ -5,10 +5,11 @@ import { libraryKeys } from '@/features/library/_shared/queryKeys';
 import type { Series } from '@/features/library/series/types';
 import { bindQueryArgs } from '@/config/bindQueryArgs';
 
-export function useSeriesListQuery() {
+export function useSeriesListQuery(enabled: MaybeRefOrGetter<boolean> = true) {
   return useQuery({
     queryKey: libraryKeys.series.list(),
     queryFn: fetchSeriesList,
+    enabled: computed(() => toValue(enabled)),
   });
 }
 

@@ -1,10 +1,8 @@
 <script setup lang="ts">
-  import { computed } from 'vue';
   import BookTextSearchPanel from '@/features/library/catalog/BookTextSearchPanel.vue';
   import { useBookTextSearch } from '@/features/library/catalog/useBookTextSearch';
   import { useBookSearchNavigation } from '@/features/library/catalog/useBookSearchNavigation';
-  import { buildHomeExamples } from '@/features/library/catalog/bookSearchMessages';
-  import { hasSupportedSeriesSource } from '@/features/library/series/seriesSource';
+  import { useLibraryAskExamples } from '@/features/library/home/useLibraryAskExamples';
   import type { Series } from '@/features/library/series/types';
   import type { UserBook } from '@/features/library/shelf/types';
 
@@ -22,17 +20,10 @@
   const { text, response, loading, shelfHints, search } = useBookTextSearch();
   const navigation = useBookSearchNavigation();
 
-  // Tylko cykle z adresem lubimyczytac.pl - inne i tak skończą się NO_SUPPORTED_SOURCE.
-  const examples = computed(() => {
-    const readingSeries = props.readingNow
-      .map(userbook => userbook.book?.series)
-      .filter((series): series is Series => !!series && hasSupportedSeriesSource(series))
-      .map(series => series.title);
-    const newBooksSeries = props.seriesWithNewBooks
-      .filter(series => hasSupportedSeriesSource(series))
-      .map(series => series.title);
-    return buildHomeExamples(readingSeries, newBooksSeries);
-  });
+  const examples = useLibraryAskExamples(
+    () => props.readingNow,
+    () => props.seriesWithNewBooks
+  );
 </script>
 
 <template>

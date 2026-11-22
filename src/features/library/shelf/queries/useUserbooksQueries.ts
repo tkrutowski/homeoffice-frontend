@@ -26,7 +26,8 @@ export function useUserbooksByStatusQuery(status: MaybeRefOrGetter<ReadingStatus
 
 export function useUserbooksByStatusAndYearQuery(
   status: MaybeRefOrGetter<ReadingStatus>,
-  year: MaybeRefOrGetter<number>
+  year: MaybeRefOrGetter<number>,
+  enabled: MaybeRefOrGetter<boolean> = true
 ) {
   const { queryKey, argsFor } = bindQueryArgs(
     () => libraryKeys.shelf.byStatusAndYear(toValue(status), toValue(year)),
@@ -35,6 +36,7 @@ export function useUserbooksByStatusAndYearQuery(
   return useQuery({
     queryKey,
     queryFn: ({ queryKey }) => fetchUserbooksByStatusAndYear(...argsFor(queryKey)),
+    enabled: computed(() => toValue(enabled)),
   });
 }
 
