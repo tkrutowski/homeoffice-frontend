@@ -26,6 +26,25 @@ export function buildSeriesExamples(seriesTitle: string): string[] {
   );
 }
 
+/** Najwyżej tyle przykładów na stronie głównej - chipy mają podpowiadać, nie zasłaniać pola. */
+const HOME_EXAMPLES_LIMIT = 4;
+
+/**
+ * Przykłady na stronę główną Library z kontekstu użytkownika: ogólne „znajdź książkę”, następny tom
+ * cykli czytanych teraz (do 2) i nieprzeczytane z cyklu z nowościami (1); wolne miejsca uzupełnia reszta.
+ * Bez kontekstu - przykłady domyślne.
+ */
+export function buildHomeExamples(readingSeriesTitles: string[], newBooksSeriesTitles: string[]): string[] {
+  const reading = [...new Set(readingSeriesTitles)].map(title => buildSeriesSentence('SERIES_NEXT', title));
+  const newBooks = [...new Set(newBooksSeriesTitles)].map(title => buildSeriesSentence('SERIES_UNREAD', title));
+  if (reading.length + newBooks.length === 0) return BOOK_SEARCH_EXAMPLES;
+
+  const slots = HOME_EXAMPLES_LIMIT - 1;
+  const picked = [...reading.slice(0, 2), ...newBooks.slice(0, 1)];
+  const leftovers = [...reading.slice(2), ...newBooks.slice(1)];
+  return [BOOK_SEARCH_EXAMPLES[0], ...picked, ...leftovers].slice(0, slots + 1);
+}
+
 /** Nazwy serwisów źródłowych do wyświetlenia. */
 const BOOK_SOURCE_LABELS: Record<string, string> = {
   lubimyczytac: 'lubimyczytac.pl',

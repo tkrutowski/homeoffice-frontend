@@ -7,6 +7,7 @@
   import { seriesWithNewBooks, useSeriesListQuery } from '@/features/library/series/queries/useSeriesQueries';
   import { useUserbooksByStatusAndYearQuery } from '@/features/library/shelf/queries/useUserbooksQueries';
   import SeriesCarousel from '@/features/library/series/SeriesCarusel.vue';
+  import LibraryAskPanel from '@/features/library/home/LibraryAskPanel.vue';
   import type { Series } from '@/features/library/series/types';
   import { ReadingStatus } from '@/features/library/shelf/types';
 
@@ -49,6 +50,8 @@
     </template>
 
     <div class="grid grid-cols-9 gap-4 m-6">
+      <LibraryAskPanel class="col-span-9" :reading-now="booksReadNow" :series-with-new-books="seriesHasNewBooks" />
+
       <Card class="col-span-2">
         <template #title>
           <div class="flex justify-center">

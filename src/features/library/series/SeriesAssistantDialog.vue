@@ -1,9 +1,8 @@
 <script setup lang="ts">
   import { computed, watch } from 'vue';
-  import { useRoute, useRouter } from 'vue-router';
   import BookTextSearchPanel from '@/features/library/catalog/BookTextSearchPanel.vue';
   import { useBookTextSearch } from '@/features/library/catalog/useBookTextSearch';
-  import { bookEditLocation, bookImportLocation } from '@/features/library/catalog/bookImportRoute';
+  import { useBookSearchNavigation } from '@/features/library/catalog/useBookSearchNavigation';
   import { buildSeriesExamples, buildSeriesSentence } from '@/features/library/catalog/bookSearchMessages';
   import type { BookQueryIntent } from '@/features/library/catalog/types';
   import type { Series } from '@/features/library/shelf/types';
@@ -19,8 +18,7 @@
     series: Series | null;
   }>();
 
-  const router = useRouter();
-  const route = useRoute();
+  const navigation = useBookSearchNavigation();
   const { text, response, loading, shelfHints, ask, search, reset } = useBookTextSearch();
 
   const examples = computed(() => (props.series ? buildSeriesExamples(props.series.title) : []));
@@ -43,12 +41,12 @@
 
   function importBook(url: string) {
     visible.value = false;
-    void router.push(bookImportLocation(url, shelfHints.value, route.fullPath));
+    navigation.importBook(url, shelfHints.value);
   }
 
   function openBook(bookId: number) {
     visible.value = false;
-    void router.push(bookEditLocation(bookId, route.fullPath));
+    navigation.openBook(bookId);
   }
 
   defineExpose({ askAbout, loading, response });
