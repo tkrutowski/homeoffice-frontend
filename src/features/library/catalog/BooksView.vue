@@ -18,6 +18,8 @@
   import { useSeriesListQuery } from '@/features/library/series/queries/useSeriesQueries';
   import { useCreateUserbookMutation } from '@/features/library/shelf/queries/useUserbooksMutations';
   import { UtilsService } from '@/service/UtilsService';
+  import BooksNotFoundSearch from '@/features/library/catalog/BooksNotFoundSearch.vue';
+  import type { CatalogSearchContext } from '@/features/library/catalog/bookSearchMessages';
 
   // Typy dla DataTable events
   interface DataTablePageEvent {
@@ -96,6 +98,18 @@
     initFilters();
     applyFilters();
   };
+
+  // Asystent AI przy pustej liście - tylko gdy szukano tekstem (tytuł / autor / fraza) albo jednym cyklem.
+  const catalogSearchContext = computed<CatalogSearchContext>(() => ({
+    global: appliedFilters.value.global,
+    title: appliedFilters.value.title,
+    author: appliedFilters.value.author,
+    series: appliedFilters.value.series,
+  }));
+  const showAiSearch = computed(() => {
+    const context = catalogSearchContext.value;
+    return !!(context.global || context.title || context.author || context.series?.length === 1);
+  });
 
   const bookPageParams = computed<BookPageParams>(() => ({
     page: page.value,
@@ -342,7 +356,10 @@
         </template>
 
         <template #empty>
-          <p v-if="!loadingBooks" class="text-red-500">Nie znaleziono książek...</p>
+          <template v-if="!loadingBooks">
+            <p class="text-red-500">Nie znaleziono książek...</p>
+            <BooksNotFoundSearch v-if="showAiSearch" class="mt-2" :context="catalogSearchContext" />
+          </template>
         </template>
 
         <!--      AUTHOR        -->

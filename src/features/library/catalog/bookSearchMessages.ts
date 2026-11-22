@@ -45,6 +45,35 @@ export function buildHomeExamples(readingSeriesTitles: string[], newBooksSeriesT
   return [BOOK_SEARCH_EXAMPLES[0], ...picked, ...leftovers].slice(0, slots + 1);
 }
 
+/** Filtry katalogu, z których powstaje pytanie, gdy w bibliotece nic nie znaleziono. */
+export interface CatalogSearchContext {
+  global: string | null;
+  title: string | null;
+  author: string | null;
+  series: string[] | null;
+}
+
+/**
+ * Przykłady dla pustej listy książek (katalog): zdanie z wpisanych filtrów - tytuł + autor,
+ * sam tytuł albo fraza globalna, a przy jednym wybranym cyklu pytania o jego tomy.
+ * Pierwsze zdanie jest najlepszym dopasowaniem (trafia od razu do pola). Bez filtrów tekstowych - pusto.
+ */
+export function buildCatalogExamples(context: CatalogSearchContext): string[] {
+  const title = context.title?.trim() || null;
+  const author = context.author?.trim() || null;
+  const global = context.global?.trim() || null;
+  const examples: string[] = [];
+  if (title && author) examples.push(`Znajdź mi książkę ${title} autora ${author}`);
+  else if (title) examples.push(`Znajdź mi książkę ${title}`);
+  else if (author) examples.push(`Znajdź mi książkę autora ${author}`);
+  if (global) examples.push(`Znajdź mi książkę ${global}`);
+  if (context.series?.length === 1) {
+    examples.push(buildSeriesSentence('SERIES_ALL', context.series[0]));
+    examples.push(buildSeriesSentence('SERIES_NEXT', context.series[0]));
+  }
+  return [...new Set(examples)];
+}
+
 /** Nazwy serwisów źródłowych do wyświetlenia. */
 const BOOK_SOURCE_LABELS: Record<string, string> = {
   lubimyczytac: 'lubimyczytac.pl',
