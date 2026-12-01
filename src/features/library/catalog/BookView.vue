@@ -708,6 +708,8 @@
     loading: textSearchLoading,
     shelfHints: textSearchShelfHints,
     search: searchBookByText,
+    image: imageSearch,
+    searchImage: searchBookByImage,
   } = useBookTextSearch({ blocked: () => btnSearchDisabled.value });
 
   function findBookByText(text: string) {
@@ -898,7 +900,9 @@
             :loading="textSearchLoading"
             :import-loading="searchBookLoading"
             :importing-url="importingUrl"
+            :image="imageSearch"
             @search="findBookByText"
+            @search-image="searchBookByImage"
             @import-url="importFromTextSearch"
             @open-book="openBookInLibrary"
           />

@@ -17,7 +17,7 @@
     seriesWithNewBooks: Series[];
   }>();
 
-  const { text, response, loading, shelfHints, search } = useBookTextSearch();
+  const { text, response, loading, image, shelfHints, search, searchImage } = useBookTextSearch();
   const navigation = useBookSearchNavigation();
 
   const examples = useLibraryAskExamples(
@@ -46,7 +46,9 @@
       :importing-url="null"
       :examples="examples"
       confirm-label="Dodaj wybraną książkę do biblioteki"
+      :image="image"
       @search="search"
+      @search-image="searchImage"
       @import-url="navigation.importBook($event, shelfHints)"
       @open-book="navigation.openBook"
     />

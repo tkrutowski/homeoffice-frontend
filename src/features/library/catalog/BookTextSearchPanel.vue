@@ -4,16 +4,18 @@
   import FormSectionCard from '@/components/FormSectionCard.vue';
   import SeriesAnswerView from '@/features/library/catalog/SeriesAnswerView.vue';
   import { ptFieldInputTextInField } from '@/config/formFieldPt';
-  import { ChatBubbleLeftRightIcon, MicrophoneIcon } from '@heroicons/vue/24/outline';
+  import { CameraIcon, ChatBubbleLeftRightIcon, MicrophoneIcon } from '@heroicons/vue/24/outline';
   import { useSpeechRecognition } from '@/composables/useSpeechRecognition';
   import { TranslationService } from '@/service/TranslationService';
   import {
     BOOK_QUERY_INTENT_LABELS,
     BOOK_SEARCH_EXAMPLES,
     BOOK_SEARCH_MAX_LENGTH,
+    buildFindBookSentence,
     getBookSourceLabel,
   } from '@/features/library/catalog/bookSearchMessages';
   import type { BookSearchResult, BookTextSearchResponse } from '@/features/library/catalog/types';
+  import type { BookImageSearchState } from '@/features/library/catalog/useBookTextSearch';
 
   const SPEECH_PRIVACY_NOTE = 'W Chrome rozpoznawanie mowy wysyła nagranie do serwerów Google.';
 
@@ -36,12 +38,15 @@
       compact?: boolean;
       /** Etykieta przycisku potwierdzenia kandydata (zależy od tego, co dzieje się po imporcie). */
       confirmLabel?: string;
+      /** Wyszukiwanie po zdjęciu okładki (przycisk aparatu); null/brak = wyłączone. */
+      image?: BookImageSearchState | null;
     }>(),
     {
       examples: () => BOOK_SEARCH_EXAMPLES,
       placeholder: 'Np. znajdź następną książkę z cyklu Bezimienny',
       compact: false,
       confirmLabel: 'Wypełnij formularz wybraną książką',
+      image: null,
     }
   );
 
@@ -54,6 +59,7 @@
     search: [text: string];
     importUrl: [url: string];
     openBook: [bookId: number];
+    searchImage: [file: File];
   }>();
 
   const busy = computed(() => props.loading || props.importLoading);
@@ -119,6 +125,51 @@
   });
 
   //
+  // ZDJĘCIE OKŁADKI
+  //
+  const IMAGE_HINT = 'Zrób zdjęcie okładki jednej książki, wybierz je z galerii albo wklej obraz (Ctrl+V).';
+  const fileInputRef = ref<HTMLInputElement | null>(null);
+
+  function pickImage() {
+    if (busy.value) return;
+    if (isListening.value) stopListening();
+    fileInputRef.value?.click();
+  }
+
+  /** Jedno zdjęcie = jedno żądanie; wartość inputu czyszczona, żeby dało się wybrać to samo zdjęcie ponownie. */
+  function onImageSelected(event: Event) {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (file && !busy.value) emit('searchImage', file);
+  }
+
+  /**
+   * Wklejenie obrazu (Ctrl+V) w panelu - np. okładka skopiowana ze strony przez „Kopiuj grafikę”.
+   * Zwykły tekst wkleja się normalnie; obraz idzie tą samą drogą co zdjęcie z aparatu.
+   */
+  function onPaste(event: ClipboardEvent) {
+    if (!props.image) return;
+    const file = Array.from(event.clipboardData?.files ?? []).find(item => item.type.startsWith('image/'));
+    if (!file) return;
+    event.preventDefault();
+    if (busy.value) return;
+    if (isListening.value) stopListening();
+    emit('searchImage', file);
+  }
+
+  const fromImage = computed(() => !!props.image?.responseFromImage);
+
+  /** Odczytany tytuł/autor jako zdanie w polu tekstowym - użytkownik poprawia i sam wysyła. */
+  function correctAsText() {
+    const query = props.response?.query;
+    if (!query?.title) return;
+    text.value = buildFindBookSentence(query.title, query.author);
+    showEmptyError.value = false;
+    focusInput();
+  }
+
+  //
   // ZROZUMIAŁEM...
   //
   const understood = computed<{ label: string; value: string }[]>(() => {
@@ -126,7 +177,8 @@
     if (!response) return [];
     const { title, author, series, editionType, ownershipStatus } = response.query;
     const rows: { label: string; value: string | null }[] = [
-      { label: 'Intencja', value: BOOK_QUERY_INTENT_LABELS[response.intent] },
+      // Ze zdjęcia intencja jest zawsze FIND_BOOK - nie ma czego pokazywać.
+      { label: 'Intencja', value: fromImage.value ? null : BOOK_QUERY_INTENT_LABELS[response.intent] },
       { label: 'Tytuł', value: title },
       { label: 'Autor', value: author },
       { label: 'Cykl', value: series },
@@ -164,11 +216,17 @@
     selectedIndex.value === null ? null : (props.response?.candidates[selectedIndex.value] ?? null)
   );
 
-  const findBookEmptyMessage = computed(() =>
-    props.response?.query.title === null
+  const findBookEmptyMessage = computed(() => {
+    const noTitle = props.response?.query.title === null;
+    if (fromImage.value) {
+      return noTitle
+        ? 'Nie udało się odczytać tytułu ze zdjęcia. Spróbuj zrobić zdjęcie bliżej i bez odblasków albo wpisz tytuł.'
+        : 'Nic nie znaleziono dla odczytanego tytułu. Popraw tytuł lub autora i wyszukaj tekstem.';
+    }
+    return noTitle
       ? 'Nie rozpoznałem tytułu książki. Podaj go wyraźniej, np. »znajdź mi książkę Rodzinny interes autora Chmielarz«.'
-      : 'Nic nie znaleziono. Popraw tytuł lub autora i spróbuj ponownie.'
-  );
+      : 'Nic nie znaleziono. Popraw tytuł lub autora i spróbuj ponownie.';
+  });
 
   function confirmCandidate() {
     if (selectedCandidate.value && !busy.value) emit('importUrl', selectedCandidate.value.url);
@@ -184,12 +242,14 @@
         : {
             title: 'Wyszukiwanie zdaniem',
             icon: ChatBubbleLeftRightIcon,
-            description: 'Wpisz albo podyktuj, czego szukasz: książkę po tytule i autorze albo tomy cyklu.',
+            description: image
+              ? 'Wpisz, podyktuj albo zrób zdjęcie okładki: książkę po tytule i autorze albo tomy cyklu.'
+              : 'Wpisz albo podyktuj, czego szukasz: książkę po tytule i autorze albo tomy cyklu.',
             class: 'mb-6',
           }
     "
   >
-    <div class="flex flex-col gap-2">
+    <div class="flex flex-col gap-2" @paste="onPaste">
       <label class="text-sm text-surface-600 dark:text-surface-400" :for="inputId">Zapytanie</label>
       <div class="flex items-center gap-2">
         <div
@@ -227,6 +287,30 @@
             <MicrophoneIcon aria-hidden="true" />
           </template>
         </OfficeIconButton>
+        <template v-if="image">
+          <input
+            ref="fileInputRef"
+            type="file"
+            accept="image/*"
+            capture="environment"
+            class="hidden"
+            tabindex="-1"
+            aria-hidden="true"
+            @change="onImageSelected"
+          />
+          <OfficeIconButton
+            class="h-11 w-11 shrink-0 p-0 text-primary"
+            :title="`Zdjęcie okładki. ${IMAGE_HINT}`"
+            aria-label="Wyszukaj po zdjęciu okładki"
+            :loading="image.loading"
+            :btn-disabled="busy"
+            @click="pickImage"
+          >
+            <template #icon>
+              <CameraIcon aria-hidden="true" />
+            </template>
+          </OfficeIconButton>
+        </template>
         <OfficeIconButton
           title="Szukaj"
           aria-label="Szukaj"
@@ -246,6 +330,9 @@
           </p>
           <p v-else-if="isSpeechSupported" class="text-surface-600 dark:text-surface-400">
             {{ SPEECH_PRIVACY_NOTE }}
+          </p>
+          <p v-if="image && !showEmptyError && !isTooLong" class="text-surface-600 dark:text-surface-400">
+            {{ IMAGE_HINT }}
           </p>
         </div>
         <span
@@ -277,21 +364,54 @@
     </div>
 
     <div aria-live="polite" :aria-busy="loading">
-      <p v-if="loading" class="mt-4 flex items-center gap-2 text-sm text-surface-600 dark:text-surface-400">
+      <div v-if="loading" class="mt-4 flex items-center gap-3 text-sm text-surface-600 dark:text-surface-400">
+        <img
+          v-if="image?.loading && image.previewUrl"
+          :src="image.previewUrl"
+          alt="Analizowane zdjęcie okładki"
+          class="h-20 w-14 shrink-0 rounded-sm object-cover"
+        />
         <i class="pi pi-spin pi-spinner" aria-hidden="true" />
-        Szukam… To może potrwać kilkanaście sekund.
-      </p>
+        {{
+          image?.loading
+            ? 'Analizuję zdjęcie… To może potrwać kilka sekund.'
+            : 'Szukam… To może potrwać kilkanaście sekund.'
+        }}
+      </div>
 
       <div v-else-if="response" class="mt-4 flex flex-col gap-4">
         <!-- ZROZUMIAŁEM -->
-        <div class="rounded-lg border border-surface-200 bg-surface-0 p-3 dark:border-surface-700 dark:bg-surface-950">
-          <p class="mb-2 text-sm font-medium text-surface-900 dark:text-surface-0">Zrozumiałem:</p>
-          <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
-            <template v-for="row in understood" :key="row.label">
-              <dt class="text-surface-600 dark:text-surface-400">{{ row.label }}</dt>
-              <dd class="wrap-break-word min-w-0 text-surface-900 dark:text-surface-0">{{ row.value }}</dd>
-            </template>
-          </dl>
+        <div
+          class="flex gap-3 rounded-lg border border-surface-200 bg-surface-0 p-3 dark:border-surface-700 dark:bg-surface-950"
+        >
+          <img
+            v-if="fromImage && image?.previewUrl"
+            :src="image.previewUrl"
+            alt="Przeanalizowane zdjęcie okładki"
+            class="h-28 w-20 shrink-0 rounded-sm object-cover"
+          />
+          <div class="flex min-w-0 flex-1 flex-col gap-2">
+            <p class="text-sm font-medium text-surface-900 dark:text-surface-0">
+              {{ fromImage ? 'Odczytano ze zdjęcia:' : 'Zrozumiałem:' }}
+            </p>
+            <dl v-if="understood.length > 0" class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+              <template v-for="row in understood" :key="row.label">
+                <dt class="text-surface-600 dark:text-surface-400">{{ row.label }}</dt>
+                <dd class="wrap-break-word min-w-0 text-surface-900 dark:text-surface-0">{{ row.value }}</dd>
+              </template>
+            </dl>
+            <p v-else class="text-sm text-surface-600 dark:text-surface-400">Brak odczytanego tytułu i autora.</p>
+            <div v-if="fromImage && response.query.title">
+              <Button
+                label="Popraw i wyszukaj tekstem"
+                icon="pi pi-pencil"
+                size="small"
+                text
+                :disabled="busy"
+                @click="correctAsText"
+              />
+            </div>
+          </div>
         </div>
 
         <!-- FIND_BOOK -->

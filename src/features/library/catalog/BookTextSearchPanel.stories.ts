@@ -11,6 +11,7 @@ import {
   mockTextSearchTitleNotRecognized,
 } from '@/features/library/_shared/storybook/fixtures';
 import { buildSeriesExamples } from '@/features/library/catalog/bookSearchMessages';
+import sampleCover from '@/features/library/_shared/storybook/sample-cover.jpg';
 import type { Meta, StoryObj } from '@storybook/vue3-vite';
 
 const meta = {
@@ -96,4 +97,36 @@ export const CompactForSeries: Story = {
     confirmLabel: 'Dodaj wybraną książkę do biblioteki',
     response: mockTextSearchSeriesNext,
   },
+};
+
+/** Zdjęcie okładki: lokalna okładka jako miniatura przeanalizowanego zdjęcia. */
+const imageState = (overrides: { loading?: boolean; responseFromImage?: boolean } = {}) => ({
+  previewUrl: sampleCover,
+  loading: false,
+  responseFromImage: true,
+  ...overrides,
+});
+
+/** Przycisk aparatu obok mikrofonu (wyszukiwanie po zdjęciu okładki włączone). */
+export const WithImageSearch: Story = {
+  args: { image: imageState({ responseFromImage: false }) },
+};
+
+export const ImageAnalyzing: Story = {
+  args: { loading: true, image: imageState({ loading: true, responseFromImage: false }) },
+};
+
+export const ImageFindBook: Story = {
+  args: {
+    response: { ...mockTextSearchFindBook, query: { ...mockTextSearchFindBook.query, editionType: null } },
+    image: imageState(),
+  },
+};
+
+export const ImageNothingFound: Story = {
+  args: { response: mockTextSearchFindBookEmpty, image: imageState() },
+};
+
+export const ImageTitleNotRead: Story = {
+  args: { response: mockTextSearchTitleNotRecognized, image: imageState() },
 };

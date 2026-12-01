@@ -6,7 +6,7 @@ import {
   fetchBookFromUrl,
   updateBook,
 } from '@/features/library/catalog/api/booksApi';
-import { searchBookByText } from '@/features/library/catalog/api/bookSearchApi';
+import { searchBookByImage, searchBookByText } from '@/features/library/catalog/api/bookSearchApi';
 import { libraryKeys } from '@/features/library/_shared/queryKeys';
 import type { Book, Category } from '@/features/library/catalog/types';
 
@@ -64,6 +64,14 @@ export function useFetchBookFromUrlMutation() {
 export function useSearchBookByTextMutation() {
   return useMutation({
     mutationFn: (text: string) => searchBookByText(text),
+    retry: false,
+  });
+}
+
+/** Wyszukiwanie po zdjęciu okładki - jak wyżej: jedno zdjęcie = jedno płatne wywołanie AI. */
+export function useSearchBookByImageMutation() {
+  return useMutation({
+    mutationFn: (image: Blob) => searchBookByImage(image),
     retry: false,
   });
 }

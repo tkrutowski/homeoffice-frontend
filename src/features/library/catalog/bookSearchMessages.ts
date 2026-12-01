@@ -63,8 +63,7 @@ export function buildCatalogExamples(context: CatalogSearchContext): string[] {
   const author = context.author?.trim() || null;
   const global = context.global?.trim() || null;
   const examples: string[] = [];
-  if (title && author) examples.push(`Znajdź mi książkę ${title} autora ${author}`);
-  else if (title) examples.push(`Znajdź mi książkę ${title}`);
+  if (title) examples.push(buildFindBookSentence(title, author));
   else if (author) examples.push(`Znajdź mi książkę autora ${author}`);
   if (global) examples.push(`Znajdź mi książkę ${global}`);
   if (context.series?.length === 1) {
@@ -72,6 +71,11 @@ export function buildCatalogExamples(context: CatalogSearchContext): string[] {
     examples.push(buildSeriesSentence('SERIES_NEXT', context.series[0]));
   }
   return [...new Set(examples)];
+}
+
+/** Zdanie „znajdź książkę” z tytułu i (opcjonalnie) autora - np. do poprawienia tego, co odczytano ze zdjęcia. */
+export function buildFindBookSentence(title: string, author: string | null): string {
+  return author ? `Znajdź mi książkę ${title} autora ${author}` : `Znajdź mi książkę ${title}`;
 }
 
 /** Nazwy serwisów źródłowych do wyświetlenia. */

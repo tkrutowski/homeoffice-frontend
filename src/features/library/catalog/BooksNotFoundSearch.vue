@@ -13,7 +13,7 @@
     context: CatalogSearchContext;
   }>();
 
-  const { text, response, loading, shelfHints, search, reset } = useBookTextSearch();
+  const { text, response, loading, image, shelfHints, search, searchImage, reset } = useBookTextSearch();
   const navigation = useBookSearchNavigation();
 
   const examples = computed(() => buildCatalogExamples(props.context));
@@ -46,7 +46,9 @@
       :importing-url="null"
       :examples="alternativeExamples"
       confirm-label="Dodaj wybraną książkę do biblioteki"
+      :image="image"
       @search="search"
+      @search-image="searchImage"
       @import-url="navigation.importBook($event, shelfHints)"
       @open-book="navigation.openBook"
     />

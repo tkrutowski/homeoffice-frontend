@@ -15,7 +15,7 @@
    */
   const visible = defineModel<boolean>('visible', { default: false });
 
-  const { text, response, loading, shelfHints, search } = useBookTextSearch();
+  const { text, response, loading, image, shelfHints, search, searchImage } = useBookTextSearch();
   const navigation = useBookSearchNavigation();
 
   // Bez tego każdy widok z menu Library pobierałby półkę i cykle tylko na zapas.
@@ -56,7 +56,9 @@
       :importing-url="null"
       :examples="examples"
       confirm-label="Dodaj wybraną książkę do biblioteki"
+      :image="image"
       @search="search"
+      @search-image="searchImage"
       @import-url="importBook"
       @open-book="openBook"
     />
