@@ -149,6 +149,12 @@
               {{ getCategoryInitial(categoryName) }}
             </span>
             <span class="truncate">{{ categoryName }}</span>
+            <i
+              v-if="row.boughtOnCredit"
+              class="pi pi-credit-card shrink-0"
+              title="Wydatek kartą kredytową - zaksięgowany w dniu spłaty karty"
+              aria-label="Wydatek kartą kredytową"
+            />
           </span>
           <span
             v-if="row.description"

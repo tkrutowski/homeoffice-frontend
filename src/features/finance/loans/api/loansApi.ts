@@ -89,13 +89,20 @@ export async function updateLoanStatus(loanId: number, status: PaymentStatus): P
   await httpCommon.put(`/v1/finance/loan/status/${loanId}`, { value: status });
 }
 
-export async function updateLoanInstallment(installment: LoanInstallment): Promise<Loan | null> {
+/**
+ * Zapis raty. `idCard` (opcjonalny) = rata zapłacona kartą kredytową: przy zmianie na PAID backend tworzy zakup TO_PAY
+ * na tej karcie (wydatek powstanie dopiero przy spłacie zakupu). Przy innych zmianach backend go ignoruje.
+ */
+export async function updateLoanInstallment(
+  installment: LoanInstallment,
+  idCard?: number | null
+): Promise<Loan | null> {
   const payload = {
     ...installment,
     paymentDeadline: installment.paymentDeadline ? moment(installment.paymentDeadline).format('YYYY-MM-DD') : null,
     paymentDate: installment.paymentDate ? moment(installment.paymentDate).format('YYYY-MM-DD') : null,
   };
-  await httpCommon.put(`/v1/finance/loan/installment`, payload);
+  await httpCommon.put(`/v1/finance/loan/installment`, payload, idCard ? { params: { idCard } } : undefined);
   return fetchLoan(installment.idLoan);
 }
 

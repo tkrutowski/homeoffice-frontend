@@ -240,6 +240,7 @@ export const useBankCsvImportStore = defineStore('bankCsvImport', {
             paymentStatus: PaymentStatus.TO_PAY,
             otherInfo: row.otherInfo ?? '',
             idLoan: null,
+            idLoanInstallment: null,
           };
 
           try {

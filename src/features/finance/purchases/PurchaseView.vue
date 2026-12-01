@@ -89,6 +89,7 @@
     paymentStatus: PaymentStatus.TO_PAY,
     otherInfo: '',
     idLoan: null,
+    idLoanInstallment: null,
   });
 
   // ------------------------------------ PROPOZYCJA ZAKUPU Z E-MAILA (przegląd/akceptacja) ------------------------------------

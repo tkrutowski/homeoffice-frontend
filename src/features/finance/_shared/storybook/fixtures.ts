@@ -129,6 +129,18 @@ export const mockPurchase: Purchase = {
   otherInfo: 'Biedronka',
   paymentStatus: PaymentStatus.TO_PAY,
   idLoan: null,
+  idLoanInstallment: null,
+};
+
+/** Zakup reprezentujący ratę kredytu zapłaconą kartą (backend 6.14.0). */
+export const mockLoanInstallmentPurchase: Purchase = {
+  ...mockPurchase,
+  id: 401,
+  idFirm: 0,
+  name: 'Samochód: rata nr 3',
+  amount: 2100,
+  otherInfo: '',
+  idLoanInstallment: 3,
 };
 
 export const mockCategory: TransactionCategoryDto = {

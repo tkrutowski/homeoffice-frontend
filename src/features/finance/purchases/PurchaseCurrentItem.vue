@@ -282,6 +282,14 @@
           <span class="mt-0.5 block text-sm" :class="subtitleClass" :title="rowPurchase.name">
             {{ rowPurchase.name }}
           </span>
+          <Tag
+            v-if="rowPurchase.idLoanInstallment"
+            value="Rata kredytu"
+            icon="pi pi-credit-card"
+            severity="info"
+            class="mt-1"
+            title="Rata kredytu zapłacona kartą - płatność cofa się w widoku kredytu"
+          />
           <span
             v-if="rowPurchase.otherInfo"
             class="mt-1 block truncate text-xs"

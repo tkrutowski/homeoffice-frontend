@@ -550,6 +550,17 @@
 
         <!--  NAME  -->
         <Column field="name" header="Nazwa" sortable>
+          <template #body="{ data }">
+            <span>{{ data.name }}</span>
+            <Tag
+              v-if="data.idLoanInstallment"
+              value="Rata kredytu"
+              icon="pi pi-credit-card"
+              severity="info"
+              class="ml-2"
+              title="Rata kredytu zapłacona kartą - płatność cofa się w widoku kredytu"
+            />
+          </template>
           <template #filter="{ filterModel }">
             <InputText v-model="filterModel.value" type="text" placeholder="Wpisz tutaj..." />
           </template>
@@ -657,11 +668,13 @@
                 :title="
                   slotProps.data.paymentStatus === 'CONVERTED'
                     ? 'Nie można usunąć zakupu powiązanego z kredytem — usuń kredyt, aby go odłączyć'
-                    : 'Usuń zakup'
+                    : slotProps.data.idLoanInstallment
+                      ? 'Zakup reprezentuje ratę kredytu zapłaconą kartą — cofnij płatność raty w widoku kredytu'
+                      : 'Usuń zakup'
                 "
                 icon="pi pi-trash"
                 severity="danger"
-                :btn-disabled="slotProps.data.paymentStatus === 'CONVERTED'"
+                :btn-disabled="slotProps.data.paymentStatus === 'CONVERTED' || !!slotProps.data.idLoanInstallment"
                 @click="confirmDeletePurchase(slotProps.data)"
               />
             </div>

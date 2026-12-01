@@ -1,5 +1,6 @@
 import PayPaymentDialog from '@/features/finance/payments/PayPaymentDialog.vue';
 import type { Meta, StoryObj } from '@storybook/vue3-vite';
+import { mockCard } from '@/features/finance/_shared/storybook/fixtures';
 
 const meta = {
   title: 'Finance/PayPaymentDialog',
@@ -31,5 +32,13 @@ export const Edit: Story = {
   args: {
     isEdit: true,
     amount: 1500,
+  },
+};
+
+export const LoanInstallmentWithCard: Story = {
+  args: {
+    amount: 2100,
+    allowCard: true,
+    cards: [mockCard],
   },
 };

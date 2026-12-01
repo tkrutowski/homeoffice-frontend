@@ -147,5 +147,6 @@ export function mapLoanProposalToPurchaseDraft(proposal: LoanProposal): Purchase
     otherInfo: base?.otherInfo ?? '',
     paymentStatus: PaymentStatus.TO_PAY,
     idLoan: null,
+    idLoanInstallment: null,
   };
 }

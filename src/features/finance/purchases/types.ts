@@ -28,4 +28,6 @@ export interface Purchase {
   paymentStatus: PaymentStatus;
   /** null = zwykły zakup; liczba = wchłonięty przez kredyt o tym id (zamiana zakupów na kredyt). */
   idLoan: number | null;
+  /** Tylko do odczytu: zakup reprezentujący ratę kredytu zapłaconą kartą (id raty). Cofnięcie płatności w widoku kredytu. */
+  idLoanInstallment: number | null;
 }

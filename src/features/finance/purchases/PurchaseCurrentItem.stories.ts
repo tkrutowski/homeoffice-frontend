@@ -1,5 +1,5 @@
 import PurchaseCurrentItem from '@/features/finance/purchases/PurchaseCurrentItem.vue';
-import { mockPurchase } from '@/features/finance/_shared/storybook/fixtures';
+import { mockLoanInstallmentPurchase, mockPurchase } from '@/features/finance/_shared/storybook/fixtures';
 import { setupFinanceStorybookStores } from '@/stories/utils/financeStorybook';
 import type { Meta, StoryObj } from '@storybook/vue3-vite';
 
@@ -25,4 +25,11 @@ export const Default: Story = {
     },
     template: '<div class="max-w-xl"><PurchaseCurrentItem v-bind="args" /></div>',
   }),
+};
+
+export const LoanInstallment: Story = {
+  ...Default,
+  args: {
+    purchase: mockLoanInstallmentPurchase,
+  },
 };

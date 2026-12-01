@@ -72,11 +72,14 @@ export function useUpdateLoanStatusMutation() {
 export function useUpdateLoanInstallmentMutation() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (installment: LoanInstallment) => updateLoanInstallment(installment),
+    mutationFn: ({ installment, idCard }: { installment: LoanInstallment; idCard?: number | null }) =>
+      updateLoanInstallment(installment, idCard),
     onSuccess: loan => {
       void queryClient.invalidateQueries({ queryKey: financeKeys.loans.all() });
       if (loan) void queryClient.invalidateQueries({ queryKey: financeKeys.loans.detail(loan.id) });
       void queryClient.invalidateQueries({ queryKey: financeKeys.payments.all() });
+      // Płatność kartą tworzy zakup na karcie, cofnięcie płatności go usuwa.
+      void queryClient.invalidateQueries({ queryKey: financeKeys.purchases.all() });
     },
   });
 }
