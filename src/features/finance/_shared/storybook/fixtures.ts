@@ -130,6 +130,7 @@ export const mockPurchase: Purchase = {
   paymentStatus: PaymentStatus.TO_PAY,
   idLoan: null,
   idLoanInstallment: null,
+  idFeeInstallment: null,
 };
 
 /** Zakup reprezentujący ratę kredytu zapłaconą kartą (backend 6.14.0). */
@@ -141,6 +142,16 @@ export const mockLoanInstallmentPurchase: Purchase = {
   amount: 2100,
   otherInfo: '',
   idLoanInstallment: 3,
+};
+
+/** Zakup reprezentujący ratę opłaty zapłaconą kartą (backend 6.15.0). */
+export const mockFeeInstallmentPurchase: Purchase = {
+  ...mockPurchase,
+  id: 402,
+  name: 'Opłata za Internet',
+  amount: 79.99,
+  otherInfo: '',
+  idFeeInstallment: 7,
 };
 
 export const mockCategory: TransactionCategoryDto = {

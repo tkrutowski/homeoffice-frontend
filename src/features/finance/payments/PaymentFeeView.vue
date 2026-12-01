@@ -15,14 +15,26 @@
   import OfficeIconButton from '@/components/OfficeIconButton.vue';
   import type { AxiosError } from 'axios';
   import { PaymentStatus } from '@/features/finance/payments/types';
+  import { useCardsByUserQuery } from '@/features/finance/cards/queries/useCardsQueries';
+  import { installmentErrorMessage } from '@/features/finance/payments/installmentErrors';
 
   const updateFeeInstallmentMutation = useUpdateFeeInstallmentMutation();
   const toast = useToast();
   const loadingFee = ref<boolean>(false);
 
   const isBusy = ref<boolean>(false);
+  // Musi być przed useCardsByUserQuery - `enabled` jest liczone od razu przy tworzeniu zapytania.
+  const showPaymentModal = ref(false);
 
   const fee = ref<Fee | null>(null);
+
+  // Karty właściciela opłaty - do opcji „Zapłacono kartą kredytową” (pobierane dopiero po otwarciu okna płatności).
+  const cardsQuery = useCardsByUserQuery(
+    () => fee.value?.idUser ?? 0,
+    'ACTIVE',
+    () => showPaymentModal.value
+  );
+  const userCards = computed(() => cardsQuery.data.value ?? []);
   const installments = ref<FeeInstallment[]>([]);
 
   const props = defineProps({
@@ -251,24 +263,26 @@
   };
 
   // ---------------------------------------------EDIT PAYMENT---------------------------------
-  const showPaymentModal = ref(false);
   const installment = ref<FeeInstallment>();
+  // Kartę można wybrać tylko przy oznaczaniu raty jako zapłaconej - przy edycji zapłaconej raty backend ignoruje `idCard`.
+  const canPayWithCard = computed(() => installment.value?.paymentStatus !== PaymentStatus.PAID);
 
   function openPaymentModal(i: FeeInstallment) {
     installment.value = { ...i };
     showPaymentModal.value = true;
   }
 
-  async function savePayment(date: Date, amount: number) {
+  async function savePayment(date: Date, amount: number, idCard: number | null) {
     if (!installment.value) return;
     isBusy.value = true;
+    const paidWithCard = canPayWithCard.value && !!idCard;
     installment.value.paymentDate = new Date(date);
     installment.value.installmentAmountPaid = amount;
     installment.value.paymentStatus = PaymentStatus.PAID;
     showPaymentModal.value = false;
 
     await updateFeeInstallmentMutation
-      .mutateAsync(installment.value)
+      .mutateAsync({ installment: installment.value, idCard: paidWithCard ? idCard : null })
       .then((savedFee: Fee | null) => {
         if (savedFee) {
           installments.value = savedFee.installmentList;
@@ -276,16 +290,18 @@
         toast.add({
           severity: 'success',
           summary: 'Potwierdzenie',
-          detail: 'Zaktualizowano płatność.',
+          detail: paidWithCard
+            ? 'Zaktualizowano płatność. Na karcie dodano zakup do spłaty.'
+            : 'Zaktualizowano płatność.',
           life: 3000,
         });
       })
-      .catch((reason: AxiosError) => {
+      .catch((reason: AxiosError<{ message?: string }>) => {
         toast.add({
           severity: 'error',
-          summary: reason?.message,
-          detail: 'Błąd podczas zapisywania płatności',
-          life: 3000,
+          summary: 'Błąd podczas zapisywania płatności',
+          detail: installmentErrorMessage(reason, 'opłata'),
+          life: 5000,
         });
       })
       .finally(() => {
@@ -304,7 +320,7 @@
 
   const deleteConfirmationMessage = computed(() => {
     if (installment.value)
-      return `Czy chcesz usunąc płatność z dnia: <b>${installment.value?.paymentDate}</b> </br>&emsp;&emsp;&emsp; na kwotę <b>${installment.value?.installmentAmountPaid} zł</b>?`;
+      return `Czy chcesz usunąc płatność z dnia: <b>${installment.value?.paymentDate}</b> </br>&emsp;&emsp;&emsp; na kwotę <b>${installment.value?.installmentAmountPaid} zł</b>?<br/><small>Jeśli opłatę zapłacono kartą, niespłacony zakup na karcie zostanie usunięty.</small>`;
     return 'No message';
   });
 
@@ -316,7 +332,7 @@
       installment.value.installmentAmountPaid = 0;
       showDeleteConfirmationDialog.value = false;
       await updateFeeInstallmentMutation
-        .mutateAsync(installment.value)
+        .mutateAsync({ installment: installment.value })
         .then((savedFee: Fee | null) => {
           if (savedFee) {
             installments.value = savedFee.installmentList;
@@ -328,12 +344,12 @@
             life: 3000,
           });
         })
-        .catch((reason: AxiosError) => {
+        .catch((reason: AxiosError<{ message?: string }>) => {
           toast.add({
             severity: 'error',
-            summary: reason?.message,
-            detail: 'Błąd podczas usuwania płatności',
-            life: 3000,
+            summary: 'Błąd podczas usuwania płatności',
+            detail: installmentErrorMessage(reason, 'opłata'),
+            life: 5000,
           });
         })
         .finally(() => {
@@ -440,6 +456,9 @@
     :amount="getAmount"
     :date="getDate"
     :is-edit="isEdit"
+    :allow-card="canPayWithCard"
+    :cards="userCards"
+    :cards-loading="cardsQuery.isFetching.value"
     @save="savePayment"
     @cancel="showPaymentModal = false"
   />

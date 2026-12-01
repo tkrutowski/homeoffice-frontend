@@ -2,6 +2,7 @@
   import type { PropType } from 'vue';
   import { computed, ref } from 'vue';
   import type { Purchase } from '@/features/finance/purchases/types';
+  import { installmentPurchaseTag } from '@/features/finance/purchases/installmentPurchase';
   import { UtilsService } from '@/service/UtilsService.ts';
   import { useFirmsStore } from '@/stores/firms.ts';
   import ConfirmationDialog from '@/components/ConfirmationDialog.vue';
@@ -33,6 +34,7 @@
   });
 
   const rowPurchase = computed(() => props.purchase);
+  const installmentTag = computed(() => installmentPurchaseTag(rowPurchase.value));
 
   const firmName = computed(() => {
     const result = firmStore.getFirm(props.purchase?.idFirm);
@@ -283,12 +285,12 @@
             {{ rowPurchase.name }}
           </span>
           <Tag
-            v-if="rowPurchase.idLoanInstallment"
-            value="Rata kredytu"
+            v-if="installmentTag"
+            :value="installmentTag.label"
             icon="pi pi-credit-card"
             severity="info"
             class="mt-1"
-            title="Rata kredytu zapłacona kartą - płatność cofa się w widoku kredytu"
+            :title="installmentTag.title"
           />
           <span
             v-if="rowPurchase.otherInfo"

@@ -30,4 +30,6 @@ export interface Purchase {
   idLoan: number | null;
   /** Tylko do odczytu: zakup reprezentujący ratę kredytu zapłaconą kartą (id raty). Cofnięcie płatności w widoku kredytu. */
   idLoanInstallment: number | null;
+  /** Tylko do odczytu: zakup reprezentujący ratę opłaty zapłaconą kartą (id raty). Cofnięcie płatności w widoku opłaty. */
+  idFeeInstallment: number | null;
 }

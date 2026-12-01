@@ -5,6 +5,7 @@
   import { UtilsService } from '@/service/UtilsService';
   import StatusButton from '@/components/StatusButton.vue';
   import type { Purchase } from '@/features/finance/purchases/types';
+  import { installmentPurchaseTag } from '@/features/finance/purchases/installmentPurchase';
   import ConfirmationDialog from '@/components/ConfirmationDialog.vue';
   import TheMenuFinance from '@/features/finance/_shared/TheMenuFinance.vue';
   import MainPageShell from '@/components/layout/MainPageShell.vue';
@@ -553,12 +554,12 @@
           <template #body="{ data }">
             <span>{{ data.name }}</span>
             <Tag
-              v-if="data.idLoanInstallment"
-              value="Rata kredytu"
+              v-if="installmentPurchaseTag(data)"
+              :value="installmentPurchaseTag(data)?.label"
               icon="pi pi-credit-card"
               severity="info"
               class="ml-2"
-              title="Rata kredytu zapłacona kartą - płatność cofa się w widoku kredytu"
+              :title="installmentPurchaseTag(data)?.title"
             />
           </template>
           <template #filter="{ filterModel }">
@@ -668,13 +669,11 @@
                 :title="
                   slotProps.data.paymentStatus === 'CONVERTED'
                     ? 'Nie można usunąć zakupu powiązanego z kredytem — usuń kredyt, aby go odłączyć'
-                    : slotProps.data.idLoanInstallment
-                      ? 'Zakup reprezentuje ratę kredytu zapłaconą kartą — cofnij płatność raty w widoku kredytu'
-                      : 'Usuń zakup'
+                    : (installmentPurchaseTag(slotProps.data)?.deleteBlockedTitle ?? 'Usuń zakup')
                 "
                 icon="pi pi-trash"
                 severity="danger"
-                :btn-disabled="slotProps.data.paymentStatus === 'CONVERTED' || !!slotProps.data.idLoanInstallment"
+                :btn-disabled="slotProps.data.paymentStatus === 'CONVERTED' || !!installmentPurchaseTag(slotProps.data)"
                 @click="confirmDeletePurchase(slotProps.data)"
               />
             </div>

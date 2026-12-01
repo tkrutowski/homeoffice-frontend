@@ -88,13 +88,17 @@ export async function updateFeeStatus(feeId: number, status: PaymentStatus): Pro
   await httpCommon.put(`/v1/finance/fee/status/${feeId}`, { value: status });
 }
 
-export async function updateFeeInstallment(installment: FeeInstallment): Promise<Fee | null> {
+/**
+ * Zapis raty opłaty. `idCard` (opcjonalny) = zapłacono kartą kredytową: przy zmianie na PAID backend tworzy zakup TO_PAY
+ * „Opłata za <nazwa>” na tej karcie (wydatek dopiero przy spłacie zakupu). Przy innych zmianach backend go ignoruje.
+ */
+export async function updateFeeInstallment(installment: FeeInstallment, idCard?: number | null): Promise<Fee | null> {
   const payload = {
     ...installment,
     paymentDeadline: installment.paymentDeadline ? moment(installment.paymentDeadline).format('YYYY-MM-DD') : null,
     paymentDate: installment.paymentDate ? moment(installment.paymentDate).format('YYYY-MM-DD') : null,
   };
-  await httpCommon.put(`/v1/finance/fee/installment`, payload);
+  await httpCommon.put(`/v1/finance/fee/installment`, payload, idCard ? { params: { idCard } } : undefined);
   return fetchFee(installment.idFee);
 }
 

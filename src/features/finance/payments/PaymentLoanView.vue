@@ -16,6 +16,7 @@
   import type { AxiosError } from 'axios';
   import { PaymentStatus } from '@/features/finance/payments/types';
   import { useCardsByUserQuery } from '@/features/finance/cards/queries/useCardsQueries';
+  import { installmentErrorMessage } from '@/features/finance/payments/installmentErrors';
 
   const updateLoanInstallmentMutation = useUpdateLoanInstallmentMutation();
   const toast = useToast();
@@ -34,18 +35,6 @@
     () => showPaymentModal.value
   );
   const userCards = computed(() => cardsQuery.data.value ?? []);
-
-  /** Komunikat 400 z backendu (`response.data.message`) zamiast samego „Request failed with status code 400”. */
-  function installmentErrorMessage(reason: AxiosError<{ message?: string }>): string {
-    const backendMessage = reason?.response?.data?.message;
-    if (reason?.response?.status === 400 && backendMessage) {
-      if (backendMessage.includes('already repaid'))
-        return 'Nie można cofnąć płatności - rata została zapłacona kartą, a ten zakup jest już spłacony.';
-      if (backendMessage.includes('Payment date is required')) return 'Data płatności jest wymagana.';
-      return backendMessage;
-    }
-    return backendMessage || reason?.message || 'Nieznany błąd';
-  }
 
   const props = defineProps({
     id: {
@@ -311,7 +300,7 @@
           toast.add({
             severity: 'error',
             summary: 'Błąd podczas płatności',
-            detail: installmentErrorMessage(reason),
+            detail: installmentErrorMessage(reason, 'rata'),
             life: 5000,
           });
         })
@@ -359,7 +348,7 @@
           toast.add({
             severity: 'error',
             summary: 'Błąd podczas usuwania płatności',
-            detail: installmentErrorMessage(reason),
+            detail: installmentErrorMessage(reason, 'rata'),
             life: 5000,
           });
         })

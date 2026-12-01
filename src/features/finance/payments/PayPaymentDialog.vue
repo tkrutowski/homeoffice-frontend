@@ -26,7 +26,7 @@
       require: false,
       default: false,
     },
-    /** Pokazuje wybór „Zapłacono kartą kredytową” (na razie tylko raty kredytu - opłaty nie obsługują `idCard`). */
+    /** Pokazuje wybór „Zapłacono kartą kredytową” (raty kredytu i opłat przy oznaczaniu jako zapłacone). */
     allowCard: {
       type: Boolean,
       required: false,
@@ -123,7 +123,7 @@
       <small class="p-error">{{ showErrorAmount() ? 'Pole jest wymagane.' : ' ' }}</small>
     </div>
 
-    <!-- CARD (tylko raty kredytu) -->
+    <!-- CARD (tylko gdy allowCard) -->
     <div v-if="allowCard" class="flex flex-col mb-1">
       <label class="mb-0" for="card">Zapłacono kartą kredytową:</label>
       <Select

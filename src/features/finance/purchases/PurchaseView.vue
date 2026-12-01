@@ -90,6 +90,7 @@
     otherInfo: '',
     idLoan: null,
     idLoanInstallment: null,
+    idFeeInstallment: null,
   });
 
   // ------------------------------------ PROPOZYCJA ZAKUPU Z E-MAILA (przegląd/akceptacja) ------------------------------------
