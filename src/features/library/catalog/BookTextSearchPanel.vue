@@ -122,13 +122,30 @@
 
   watch(text, value => {
     if (value.trim().length > 0) showEmptyError.value = false;
+    dropMessage.value = null;
   });
 
   //
   // ZDJĘCIE OKŁADKI
   //
-  const IMAGE_HINT = 'Zrób zdjęcie okładki jednej książki, wybierz je z galerii albo wklej obraz (Ctrl+V).';
+  const IMAGE_HINT =
+    'Zrób zdjęcie okładki jednej książki, wybierz je z galerii, wklej obraz (Ctrl+V) albo przeciągnij go tutaj.';
   const fileInputRef = ref<HTMLInputElement | null>(null);
+
+  /** Komunikat pod polem, gdy przeciągnięto coś, z czego nie da się wziąć obrazu. */
+  const dropMessage = ref<string | null>(null);
+
+  function findImageFile(files: FileList | undefined | null): File | undefined {
+    return Array.from(files ?? []).find(item => item.type.startsWith('image/'));
+  }
+
+  /** Wspólne wejście aparatu / galerii, wklejenia i przeciągnięcia: jedno zdjęcie = jedno żądanie. */
+  function submitImage(file: File) {
+    if (busy.value) return;
+    if (isListening.value) stopListening();
+    dropMessage.value = null;
+    emit('searchImage', file);
+  }
 
   function pickImage() {
     if (busy.value) return;
@@ -136,12 +153,66 @@
     fileInputRef.value?.click();
   }
 
-  /** Jedno zdjęcie = jedno żądanie; wartość inputu czyszczona, żeby dało się wybrać to samo zdjęcie ponownie. */
+  /** Wartość inputu czyszczona, żeby dało się wybrać to samo zdjęcie ponownie. */
   function onImageSelected(event: Event) {
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0];
     input.value = '';
-    if (file && !busy.value) emit('searchImage', file);
+    if (file) submitImage(file);
+  }
+
+  //
+  // PRZECIĄGANIE
+  //
+  const isDragOver = ref(false);
+  /** dragenter/dragleave przychodzą też z elementów potomnych - licznik zamiast pojedynczej flagi. */
+  let dragDepth = 0;
+
+  /** Plik albo obrazek/link z innej strony (tekst przeciągany wewnątrz pola zostawiamy przeglądarce). */
+  function isImageDrag(event: DragEvent): boolean {
+    const types = Array.from(event.dataTransfer?.types ?? []);
+    return types.includes('Files') || types.includes('text/uri-list');
+  }
+
+  function onDragEnter(event: DragEvent) {
+    if (!props.image || !isImageDrag(event)) return;
+    event.preventDefault();
+    dragDepth++;
+    isDragOver.value = true;
+  }
+
+  function onDragOver(event: DragEvent) {
+    if (!props.image || !isImageDrag(event)) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = busy.value ? 'none' : 'copy';
+  }
+
+  function onDragLeave() {
+    if (!isDragOver.value) return;
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (dragDepth === 0) isDragOver.value = false;
+  }
+
+  /**
+   * Plik obrazu (z dysku, czasem też z innej strony) idzie jak zdjęcie z aparatu. Obrazek przeciągnięty
+   * ze strony bywa tylko adresem - nie pobieramy go (CORS), tylko podpowiadamy „Kopiuj grafikę” + Ctrl+V.
+   * Zwykły link / tekst bez obrazka trafia do pola domyślnym zachowaniem przeglądarki.
+   */
+  function onDrop(event: DragEvent) {
+    if (!props.image || !isImageDrag(event)) return;
+    dragDepth = 0;
+    isDragOver.value = false;
+    const file = findImageFile(event.dataTransfer?.files);
+    if (file) {
+      event.preventDefault();
+      submitImage(file);
+      return;
+    }
+    if (/<img[\s>]/i.test(event.dataTransfer?.getData('text/html') ?? '')) {
+      event.preventDefault();
+      dropMessage.value =
+        'Przeglądarka przekazała tylko adres obrazka, a nie sam obraz. Kliknij okładkę prawym przyciskiem, wybierz „Kopiuj grafikę” i wklej ją tutaj (Ctrl+V).';
+    }
   }
 
   /**
@@ -150,12 +221,10 @@
    */
   function onPaste(event: ClipboardEvent) {
     if (!props.image) return;
-    const file = Array.from(event.clipboardData?.files ?? []).find(item => item.type.startsWith('image/'));
+    const file = findImageFile(event.clipboardData?.files);
     if (!file) return;
     event.preventDefault();
-    if (busy.value) return;
-    if (isListening.value) stopListening();
-    emit('searchImage', file);
+    submitImage(file);
   }
 
   const fromImage = computed(() => !!props.image?.responseFromImage);
@@ -249,7 +318,23 @@
           }
     "
   >
-    <div class="flex flex-col gap-2" @paste="onPaste">
+    <div
+      class="relative flex flex-col gap-2"
+      @paste="onPaste"
+      @dragenter="onDragEnter"
+      @dragover="onDragOver"
+      @dragleave="onDragLeave"
+      @drop="onDrop"
+    >
+      <!-- Podświetlenie strefy upuszczania; pointer-events-none, żeby nie generowało własnych dragleave. -->
+      <div
+        v-if="isDragOver"
+        class="pointer-events-none absolute -inset-2 z-10 flex items-center justify-center gap-2 rounded-lg border-2 border-dashed border-primary bg-surface-0/90 text-sm font-medium text-primary dark:bg-surface-950/90"
+        aria-hidden="true"
+      >
+        <CameraIcon class="h-5 w-5" />
+        {{ busy ? 'Poczekaj na zakończenie wyszukiwania…' : 'Upuść zdjęcie okładki' }}
+      </div>
       <label class="text-sm text-surface-600 dark:text-surface-400" :for="inputId">Zapytanie</label>
       <div class="flex items-center gap-2">
         <div
@@ -334,6 +419,7 @@
           <p v-if="image && !showEmptyError && !isTooLong" class="text-surface-600 dark:text-surface-400">
             {{ IMAGE_HINT }}
           </p>
+          <p v-if="dropMessage" role="alert" class="text-red-600 dark:text-red-400">{{ dropMessage }}</p>
         </div>
         <span
           class="shrink-0 tabular-nums"
