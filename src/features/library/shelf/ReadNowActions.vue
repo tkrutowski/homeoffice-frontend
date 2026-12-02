@@ -84,6 +84,24 @@
   }
 
   //
+  //-------------------------------------------------ZACZNIJ CZYTAĆ (Poczekalnia)-----------------------------------
+  //
+  const startingId = ref<number | null>(null);
+  async function startReading(userbook: UserBook) {
+    if (startingId.value !== null) return;
+    const updated = cloneUserBook(userbook);
+    updated.readingStatus = ReadingStatus.READ_NOW;
+    updated.readTo = null;
+    if (!updated.readFrom) updated.readFrom = new Date();
+    startingId.value = userbook.id;
+    try {
+      await saveUserbook(updated, false, 'Zaczęto czytać: ' + userbook.book?.title);
+    } finally {
+      startingId.value = null;
+    }
+  }
+
+  //
   //-------------------------------------------------CO DALEJ W CYKLU (asystent AI)----------------------------------
   //
   const assistantDialogRef = ref<InstanceType<typeof SeriesAssistantDialog> | null>(null);
@@ -185,7 +203,17 @@
     }
   }
 
-  defineExpose({ edit, confirmDelete, markAsRead, askNextInSeries, askAboutSeries, addToShelf, markingId });
+  defineExpose({
+    edit,
+    confirmDelete,
+    markAsRead,
+    startReading,
+    askNextInSeries,
+    askAboutSeries,
+    addToShelf,
+    markingId,
+    startingId,
+  });
 </script>
 
 <template>

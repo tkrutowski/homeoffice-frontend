@@ -16,6 +16,8 @@
     userbook: UserBook;
     /** Trwa zapis „Przeczytana” dla tej książki. */
     busy?: boolean;
+    /** W siatce (półka „Czytam”) - pełna szerokość komórki zamiast stałej szerokości do przewijanego rzędu. */
+    fluid?: boolean;
   }>();
   const emit = defineEmits<{
     (e: 'markAsRead', userbook: UserBook): void;
@@ -58,7 +60,8 @@
 
 <template>
   <article
-    class="flex w-78 shrink-0 snap-start flex-col gap-3 rounded-2xl border border-surface-200 bg-surface-0 p-3 dark:border-surface-700 dark:bg-surface-900"
+    :class="fluid ? 'w-full' : 'w-78 shrink-0 snap-start'"
+    class="flex flex-col gap-3 rounded-2xl border border-surface-200 bg-surface-0 p-3 dark:border-surface-700 dark:bg-surface-900"
   >
     <div class="flex gap-3">
       <button type="button" class="shrink-0" :aria-label="`Karta książki: ${book?.title}`" @click="openDetails">

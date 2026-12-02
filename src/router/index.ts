@@ -41,9 +41,7 @@ import BooksView from '@/features/library/catalog/BooksView.vue';
 import BookView from '@/features/library/catalog/BookView.vue';
 import BookstoresView from '@/features/library/bookstores/BookstoresView.vue';
 import AuthorsView from '@/features/library/authors/AuthorsView.vue';
-import UserbooksReadNowView from '@/features/library/shelf/UserbooksReadNowView.vue';
-import UserbooksToReadView from '@/features/library/shelf/UserbooksToReadView.vue';
-import UserbooksReadView from '@/features/library/shelf/UserbooksReadView.vue';
+import ShelfView from '@/features/library/shelf/ShelfView.vue';
 import SeriesSearchView from '@/features/library/series/SeriesSearchView.vue';
 import SeriesView from '@/features/library/series/SeriesView.vue';
 import StatisticsView from '@/features/library/shelf/StatisticsView.vue';
@@ -155,19 +153,22 @@ const routes = [
   {
     path: '/library/book/shell/read_now',
     name: 'UserBooksReadNow',
-    component: UserbooksReadNowView,
+    component: ShelfView,
+    props: { tab: 'read_now' },
     meta: { mobileModuleBar: true },
   },
   {
     path: '/library/book/shell/to_read',
     name: 'UserBooksToRead',
-    component: UserbooksToReadView,
+    component: ShelfView,
+    props: { tab: 'to_read' },
     meta: { mobileModuleBar: true },
   },
   {
     path: '/library/book/shell/read',
     name: 'UserBooksRead',
-    component: UserbooksReadView,
+    component: ShelfView,
+    props: { tab: 'read' },
     meta: { mobileModuleBar: true },
   },
   {
