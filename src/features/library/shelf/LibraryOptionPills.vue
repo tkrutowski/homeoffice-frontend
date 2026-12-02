@@ -2,7 +2,7 @@
   export interface LibraryPillOption {
     value: string;
     label: string;
-    icon: string;
+    icon?: string;
   }
 
   defineProps<{
@@ -20,7 +20,7 @@
 <template>
   <div
     role="radiogroup"
-    class="flex w-full gap-2"
+    class="flex w-full min-w-0 gap-1.5 sm:gap-2"
     :class="{ 'rounded-lg p-1 ring-1 ring-red-500 dark:ring-red-400': invalid }"
   >
     <button
@@ -29,7 +29,7 @@
       type="button"
       role="radio"
       :aria-checked="model === option.value"
-      class="inline-flex min-w-0 flex-1 basis-0 items-center justify-between gap-2 rounded-full border px-3 py-2.5 text-sm font-medium transition-colors"
+      class="inline-flex min-h-11 min-w-0 flex-1 basis-0 items-center justify-center gap-2 rounded-full border px-2 py-2 text-[13px] font-medium transition-colors sm:justify-between sm:px-3 sm:text-sm"
       :class="
         model === option.value
           ? 'border-primary bg-primary text-primary-contrast'
@@ -37,8 +37,12 @@
       "
       @click="select(option.value)"
     >
-      <span>{{ option.label }}</span>
-      <i :class="[option.icon, 'text-base shrink-0']" aria-hidden="true" />
+      <span class="truncate">{{ option.label }}</span>
+      <!-- Telefon: bez ikon - trzy etykiety w jednym rzędzie się mieszczą. Ukrywa opakowanie, bo `.pi` (primeicons,
+           poza warstwami Tailwinda) nadpisałoby `hidden` na samej ikonie. -->
+      <span v-if="option.icon" class="hidden shrink-0 sm:inline-flex" aria-hidden="true">
+        <i :class="[option.icon, 'text-base']" />
+      </span>
     </button>
   </div>
 </template>

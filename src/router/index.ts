@@ -1,4 +1,11 @@
 import { createRouter, createWebHistory } from 'vue-router';
+
+declare module 'vue-router' {
+  interface RouteMeta {
+    /** Na telefonie (< md) moduł ma własny górny pasek i dolną nawigację - globalny `TheHeader` jest ukryty. */
+    mobileModuleBar?: boolean;
+  }
+}
 import HomeView from '@/views/MainHomeView.vue';
 import LoginView from '@/views/LoginView.vue';
 import ForgotPasswordView from '@/views/ForgotPasswordView.vue';
@@ -118,57 +125,68 @@ const routes = [
     path: '/homelib',
     name: 'LibraryHome',
     component: LibraryHomeView,
+    meta: { mobileModuleBar: true },
   },
   {
     path: '/library/book/all',
     name: 'Books',
     component: BooksView,
+    meta: { mobileModuleBar: true },
   },
   {
     path: '/library/bookstores',
     name: 'Bookstores',
     component: BookstoresView,
+    meta: { mobileModuleBar: true },
   },
   {
     path: '/library/authors',
     name: 'Authors',
     component: AuthorsView,
+    meta: { mobileModuleBar: true },
   },
   {
     path: '/library/book/:isEdit/:bookId',
     name: 'Book',
     component: BookView,
+    meta: { mobileModuleBar: true },
     props: true,
   },
   {
     path: '/library/book/shell/read_now',
     name: 'UserBooksReadNow',
     component: UserbooksReadNowView,
+    meta: { mobileModuleBar: true },
   },
   {
     path: '/library/book/shell/to_read',
     name: 'UserBooksToRead',
     component: UserbooksToReadView,
+    meta: { mobileModuleBar: true },
   },
   {
     path: '/library/book/shell/read',
     name: 'UserBooksRead',
     component: UserbooksReadView,
+    meta: { mobileModuleBar: true },
   },
   {
     path: '/library/book/series',
     name: 'SeriesSearch',
     component: SeriesSearchView,
+    meta: { mobileModuleBar: true },
   },
   {
     path: '/library/series',
     name: 'Series',
     component: SeriesView,
+    meta: { mobileModuleBar: true },
   },
   {
     path: '/library/statistics',
     name: 'Statistics',
     component: StatisticsView,
+    meta: { mobileModuleBar: true },
   },
   //----------------------------------------------FINANCE--------------------------------------------
   {

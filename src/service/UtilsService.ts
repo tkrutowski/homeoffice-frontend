@@ -23,6 +23,35 @@ import { fetchDevices, fetchDeviceTypes } from '@/features/device/devices/api/de
 import { fetchComputers } from '@/features/device/computers/api/computersApi';
 
 export const UtilsService = {
+  /**
+   * Telefon: klawiatura ekranowa wysuwa się tylko, gdy pole dostaje kursor w trakcie dotknięcia (user gesture).
+   * Pole otwierane asynchronicznie (okno z animacją) by go nie dostało - wołaj synchronicznie w handlerze kliknięcia:
+   * niewidoczne pole zastępcze bierze kursor od razu, a gdy właściwe pole go przejmie (`focusin`), zastępcze znika
+   * i klawiatura zostaje. Bez przejęcia sprząta się po 3 s.
+   */
+  primeSoftKeyboard(): void {
+    const proxy = document.createElement('input');
+    proxy.type = 'text';
+    proxy.setAttribute('aria-hidden', 'true');
+    proxy.tabIndex = -1;
+    // 16px - iOS nie przybliża strony przy focusie; poza ekranem wizualnie, ale nadal focusowalne.
+    proxy.style.cssText =
+      'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;font-size:16px;border:0;padding:0';
+    document.body.appendChild(proxy);
+    proxy.focus();
+
+    const cleanup = () => {
+      document.removeEventListener('focusin', onFocusIn);
+      window.clearTimeout(timer);
+      proxy.remove();
+    };
+    const onFocusIn = (event: FocusEvent) => {
+      if (event.target !== proxy) cleanup();
+    };
+    const timer = window.setTimeout(cleanup, 3000);
+    document.addEventListener('focusin', onFocusIn);
+  },
+
   /** Kwota w formacie polskim zawsze z sufiksem „zł” (Intl bywa niespójny między przeglądarkami / locale). */
   formatCurrency(value: number | string | undefined | null) {
     if (value === undefined || value === null) return undefined;

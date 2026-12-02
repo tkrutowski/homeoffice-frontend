@@ -2,204 +2,93 @@
   import { computed, ref } from 'vue';
   import { useIsFetching } from '@tanstack/vue-query';
   import { useAuthorizationStore } from '@/stores/authorization.ts';
-  import router from '@/router';
-  import { useRoute } from 'vue-router';
   import { libraryKeys } from '@/features/library/_shared/queryKeys';
-  import OfficeIconButton from '@/components/OfficeIconButton.vue';
-  import { useHoverMenubar } from '@/composables/useHoverMenubar';
+  import { LIBRARY_SECTION_LINKS, useLibrarySection } from '@/features/library/_shared/useLibrarySection';
   import LibraryAskDialog from '@/features/library/home/LibraryAskDialog.vue';
+  import LibraryMobileTopBar from '@/features/library/_shared/LibraryMobileTopBar.vue';
+  import LibraryBottomNav from '@/features/library/_shared/LibraryBottomNav.vue';
+  import LibraryMoreSheet from '@/features/library/_shared/LibraryMoreSheet.vue';
+  import LibraryAskMenuField from '@/features/library/_shared/LibraryAskMenuField.vue';
+  import BookDetailsPanel from '@/features/library/catalog/BookDetailsPanel.vue';
 
+  /**
+   * Nawigacja Library. Telefon (< md): górny pasek modułu + dolna nawigacja + arkusz „Więcej” (meta `mobileModuleBar`).
+   * Od md: pasek sekcji (same linki, aktywna podkreślona), pole „Zapytaj bibliotekę” (od xl; niżej ikona ✦),
+   * „Nowa książka” i pasek ładowania pod spodem. Wylogowanie jest w menu konta w `TheHeader`.
+   */
   const authorizationStore = useAuthorizationStore();
-  const route = useRoute();
-  const menubarRef = ref();
-  const { onMenuMouseLeave } = useHoverMenubar(menubarRef);
+  const activeSection = useLibrarySection();
 
-  const activeMenu = computed(() => {
-    console.log('activeMenu', route.path);
-    if (route.path.includes('/homelib')) return 'dashboard';
-    if (route.path.includes('/library/book/shell')) return 'shell';
-    if (route.path.includes('/library/bookstores')) return 'bookstore';
-    if (route.path.includes('/library/authors')) return 'author';
-    if (route.path.includes('/library/book')) return 'book';
-    if (route.path.includes('/library/series')) return 'book';
-    return null; // Jeśli nie pasuje do żadnego menu
-  });
-
-  // Na tablicy jest już panel „Zapytaj bibliotekę” - przycisk w menu byłby duplikatem.
-  const showAskButton = computed(() => authorizationStore.hasAccessLibrary && activeMenu.value !== 'dashboard');
+  // Telefon: ikona ✦ w górnym pasku poza tablicą (tam jest pasek „Zapytaj bibliotekę”).
+  const showAskButton = computed(() => authorizationStore.hasAccessLibrary && activeSection.value !== 'dashboard');
   const showAskDialog = ref(false);
+  // `open()` zamiast samego `showAskDialog = true` - na telefonie wysuwa klawiaturę od razu.
+  const askDialog = ref<InstanceType<typeof LibraryAskDialog> | null>(null);
+  const openAsk = () => askDialog.value?.open();
+  const showMoreSheet = ref(false);
 
   const libraryFetchingCount = useIsFetching({ queryKey: libraryKeys.all });
   const allLoading = computed(() => libraryFetchingCount.value > 0);
 
-  const items = ref([
-    {
-      label: 'Home',
-      icon: 'pi pi-fw pi-home',
-      command: () => {
-        router.push({ name: 'Home' });
-      },
-    },
-    {
-      label: 'Tablica',
-      icon: 'pi pi-fw pi-clipboard',
-      class: `${activeMenu.value === 'dashboard' ? 'active' : ''}`,
-      disabled: !authorizationStore.hasAccessLibrary,
-      command: () => {
-        router.push({ name: 'LibraryHome' });
-      },
-    },
-    {
-      label: 'Książki',
-      icon: 'pi pi-book',
-      class: `${activeMenu.value === 'book' ? 'active' : ''}`,
-      disabled: !authorizationStore.hasAccessLibrary,
-      items: [
-        {
-          label: 'Nowa książka',
-          icon: 'pi pi-plus',
-          command: () => {
-            router.push({
-              name: 'Book',
-              params: { isEdit: 'false', bookId: 0 },
-            });
-          },
-        },
-        {
-          label: 'Spis książek',
-          icon: 'pi pi-fw pi-list',
-          command: () => {
-            if (window.location.href.includes(router.resolve({ name: 'Books' }).href)) {
-              const redirect = JSON.stringify({ name: 'Books' });
-              router.push({ path: '/refresh', query: { redirect: redirect } });
-            } else {
-              router.push({ name: 'Books' });
-            }
-          },
-        },
-        {
-          label: 'Cykle',
-          icon: 'pi pi-fw pi-list',
-          command: () => {
-            router.push({ name: 'SeriesSearch' });
-          },
-        },
-        {
-          label: 'Spis Cykli',
-          icon: 'pi pi-fw pi-list',
-          command: () => {
-            router.push({ name: 'Series' });
-          },
-        },
-      ],
-    },
-    {
-      label: 'Księgarnie',
-      icon: 'pi pi-fw pi-shop',
-      class: `${activeMenu.value === 'bookstore' ? 'active' : ''}`,
-      items: [
-        {
-          label: 'Lista księgarni',
-          icon: 'pi pi-fw pi-list',
-          command: () => {
-            router.push({ name: 'Bookstores' });
-          },
-        },
-      ],
-    },
-    {
-      label: 'Autorzy',
-      icon: 'pi pi-fw pi-users',
-      class: `${activeMenu.value === 'author' ? 'active' : ''}`,
-      items: [
-        {
-          label: 'Lista autorów',
-          icon: 'pi pi-fw pi-list',
-          command: () => {
-            router.push({ name: 'Authors' });
-          },
-        },
-      ],
-    },
-    {
-      label: 'Moja półka',
-      icon: 'pi pi-fw pi-address-book',
-      class: `${activeMenu.value === 'shell' ? 'active' : ''}`,
-      disabled: !authorizationStore.hasAccessLibrary,
-      items: [
-        {
-          label: 'Aktualnie czytane',
-          icon: 'pi pi-list',
-          command: () => {
-            router.push({
-              name: 'UserBooksReadNow',
-            });
-          },
-        },
-        {
-          label: 'Poczekalnia',
-          icon: 'pi pi-fw pi-list',
-          to: { name: 'Invoices' },
-          command: () => {
-            router.push({ name: 'UserBooksToRead' });
-          },
-        },
-        {
-          label: 'Przeczytane',
-          icon: 'pi pi-fw pi-list',
-          command: () => {
-            router.push({ name: 'UserBooksRead' });
-          },
-        },
-      ],
-    },
-    {
-      label: 'Statystyki',
-      icon: 'pi pi-fw pi-chart-line',
-      disabled: !authorizationStore.hasAccessLibrary,
-      command: () => {
-        router.push({ name: 'Statistics' });
-      },
-    },
-  ]);
+  // Aktywna sekcja: kolor primary + podkreślenie u dołu (ramka 3px; nieaktywne mają przezroczystą, żeby tekst nie skakał).
+  const linkClass = (active: boolean) =>
+    active
+      ? 'border-b-primary text-primary font-semibold'
+      : 'border-b-transparent text-surface-700 font-medium hover:text-surface-900 dark:text-surface-300 dark:hover:text-surface-0';
 </script>
 
 <template>
-  <Menubar ref="menubarRef" :model="items" @mouseleave="onMenuMouseLeave">
-    <template #end>
-      <div class="flex flex-row items-center gap-4">
-        <Button
-          v-if="showAskButton"
-          label="Zapytaj AI"
-          icon="pi pi-sparkles"
-          size="small"
-          outlined
-          title="Zapytaj asystenta AI o książkę albo tomy cyklu"
-          @click="showAskDialog = true"
-        />
-        <OfficeIconButton
-          class="cursor-default text-green-500"
-          icon="pi pi-check-square"
-          :loading="allLoading"
-          title="Określa, czy wyświetlane dane są aktualne."
-        />
-        <div v-if="!authorizationStore.isAuthenticatedOrToken">
-          <router-link :to="{ name: 'login' }" style="text-decoration: none">
-            <Button class="font-bold uppercase tracking-wider" outlined>zaloguj</Button>
-          </router-link>
-        </div>
-        <div v-else>
-          <Button
-            class="font-bold uppercase tracking-wider"
-            icon="pi pi-power-off"
-            outlined
-            label="WYLOGUJ"
-            icon-pos="right"
-            :onclick="authorizationStore.logout"
-          />
-        </div>
-      </div>
-    </template>
-  </Menubar>
-  <LibraryAskDialog v-if="showAskButton" v-model:visible="showAskDialog" />
+  <LibraryMobileTopBar class="md:hidden" :loading="allLoading" :show-ask="showAskButton" @ask="openAsk" />
+  <LibraryBottomNav class="md:hidden" @more="showMoreSheet = true" />
+  <LibraryMoreSheet v-model:visible="showMoreSheet" @ask="openAsk" />
+
+  <div
+    class="relative hidden h-15 items-stretch gap-3 border-b border-surface-200 bg-surface-0 px-4 md:flex lg:px-8 dark:border-surface-700 dark:bg-surface-900"
+  >
+    <nav aria-label="Menu biblioteki" class="flex min-w-0 flex-1 items-stretch overflow-x-auto [scrollbar-width:none]">
+      <router-link
+        v-for="link in LIBRARY_SECTION_LINKS"
+        :key="link.section"
+        :to="link.to"
+        :aria-current="activeSection === link.section ? 'page' : undefined"
+        class="flex shrink-0 items-center whitespace-nowrap border-y-[3px] border-t-transparent px-3.5 text-[15px] transition-colors"
+        :class="linkClass(activeSection === link.section)"
+      >
+        {{ link.label }}
+      </router-link>
+    </nav>
+
+    <div v-if="authorizationStore.hasAccessLibrary" class="flex shrink-0 items-center gap-2">
+      <LibraryAskMenuField
+        class="hidden xl:flex"
+        @submit="askDialog?.openWithText($event)"
+        @voice="askDialog?.open('voice')"
+        @image="askDialog?.openWithImage($event)"
+      />
+      <Button
+        icon="pi pi-sparkles"
+        outlined
+        class="xl:hidden"
+        aria-label="Zapytaj bibliotekę"
+        title="Zapytaj bibliotekę"
+        @click="openAsk"
+      />
+      <router-link v-slot="{ navigate }" :to="{ name: 'Book', params: { isEdit: 'false', bookId: 0 } }" custom>
+        <Button icon="pi pi-plus" aria-label="Nowa książka" title="Nowa książka" class="lg:hidden" @click="navigate" />
+        <Button label="Nowa książka" icon="pi pi-plus" class="hidden lg:inline-flex" @click="navigate" />
+      </router-link>
+    </div>
+
+    <ProgressBar
+      v-if="allLoading"
+      mode="indeterminate"
+      class="absolute inset-x-0 bottom-0"
+      :pt="{ root: { class: 'h-0.5! rounded-none! bg-transparent!' } }"
+      aria-label="Pobieranie danych"
+    />
+  </div>
+
+  <LibraryAskDialog v-if="authorizationStore.hasAccessLibrary" ref="askDialog" v-model:visible="showAskDialog" />
+  <!-- Karta książki (`?book=<id>`, `useBookDetails`) - jedna instancja na każdej stronie Library. -->
+  <BookDetailsPanel v-if="authorizationStore.hasAccessLibrary" />
 </template>

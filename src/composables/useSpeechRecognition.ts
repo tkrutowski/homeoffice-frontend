@@ -51,6 +51,11 @@ function getSpeechRecognitionConstructor(): SpeechRecognitionConstructor | null 
   return speechWindow.SpeechRecognition ?? speechWindow.webkitSpeechRecognition ?? null;
 }
 
+/** Czy przeglądarka ma Web Speech API (np. do pokazania skrótu mikrofonu bez tworzenia instancji). */
+export function isSpeechRecognitionSupported(): boolean {
+  return getSpeechRecognitionConstructor() !== null;
+}
+
 /**
  * Dyktowanie przez Web Speech API (`SpeechRecognition` / `webkitSpeechRecognition`), bez zewnętrznych bibliotek.
  * Gdy `isSupported === false` (np. Firefox), ukryj przycisk mikrofonu.

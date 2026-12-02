@@ -10,36 +10,13 @@
 </template>
 
 <script setup lang="ts">
-  import { onMounted, ref } from 'vue';
+  import { computed, onMounted } from 'vue';
+  import { useTheme } from '@/composables/useTheme';
 
-  const iconClass = ref<string>('pi-sun');
+  const { isDark, initTheme, setDark } = useTheme();
+  const iconClass = computed(() => (isDark.value ? 'pi-moon' : 'pi-sun'));
 
-  const onThemeToggle = () => {
-    const root = document.getElementsByTagName('html')[0];
-    // root.classList.toggle('dark')
-    iconClass.value = iconClass.value === 'pi-moon' ? 'pi-sun' : 'pi-moon';
-    if (iconClass.value !== 'pi-moon') {
-      root.classList.remove('dark');
-      root.classList.add('light');
-      localStorage.setItem('theme', 'light');
-    } else {
-      root.classList.remove('light');
-      root.classList.add('dark');
-      localStorage.setItem('theme', 'dark');
-    }
-  };
+  const onThemeToggle = () => setDark(!isDark.value);
 
-  onMounted(() => {
-    const theme = localStorage.getItem('theme');
-    const root = document.getElementsByTagName('html')[0];
-    if (theme === 'dark') {
-      root.classList.add('dark');
-      // document.documentElement.classList.classList.add('dark');
-      iconClass.value = 'pi-moon';
-    } else {
-      // document.documentElement.classList.classList.add('light');
-      root.classList.add('light');
-      iconClass.value = 'pi-sun';
-    }
-  });
+  onMounted(initTheme);
 </script>

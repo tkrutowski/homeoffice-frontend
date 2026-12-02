@@ -38,7 +38,7 @@
         v-if="totalCount > 0"
         :value="totalCount"
         severity="danger"
-        class="flex h-11 w-11 items-center justify-center"
+        class="flex h-8 w-8 items-center justify-center"
       >
         <i class="pi pi-bell text-2xl" aria-hidden="true" />
       </OverlayBadge>

@@ -20,13 +20,13 @@ export const Translations: Record<string, Record<string, string>> = {
   },
   OwnershipStatus: {
     HAVE: 'Posiadam',
-    WANT: 'Planuje zakup',
+    WANT: 'Planuję zakup',
     READ_ONLY: 'Tylko czytam',
   },
   EditionType: {
     BOOK: 'Książka',
     AUDIOBOOK: 'Audiobook',
-    EBOOK: 'Ebook',
+    EBOOK: 'E-book',
   },
   PaymentStatus: {
     PAID: 'Zapłacone',

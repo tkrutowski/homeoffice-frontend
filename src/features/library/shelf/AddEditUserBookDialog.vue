@@ -1,6 +1,5 @@
 <script setup lang="ts">
   import { computed, nextTick, type PropType, ref, watch } from 'vue';
-  import OfficeButton from '@/components/OfficeButton.vue';
   import AddDialog from '@/components/AddDialog.vue';
   import UserBookFormFields from '@/features/library/shelf/UserBookFormFields.vue';
   import { TranslationService } from '@/service/TranslationService.ts';
@@ -18,6 +17,8 @@
   import { UtilsService } from '@/service/UtilsService.ts';
   import { cloneBook, cloneUserBook } from '@/features/library/_shared/cloneEntities';
   import { useToast } from 'primevue/usetoast';
+  import { isRealSeries } from '@/features/library/series/seriesSource';
+  import noCover from '@/assets/images/no_cover.png';
   import type { AxiosError } from 'axios';
 
   UtilsService.getTypesForLibrary();
@@ -28,6 +29,8 @@
   const emit = defineEmits<{
     (e: 'save', userbook: UserBook): void;
     (e: 'cancel'): void;
+    /** „Usuń z półki” (tylko z `deletable`) - potwierdzenie i usunięcie robi rodzic. */
+    (e: 'delete', userbook: UserBook): void;
   }>();
   const props = defineProps({
     idBook: {
@@ -50,6 +53,11 @@
       type: String as PropType<`${OwnershipStatus}` | null>,
       required: false,
       default: null,
+    },
+    /** Pokaż „Usuń z półki” w stopce (edycja z miejsc, które obsługują usuwanie). */
+    deletable: {
+      type: Boolean,
+      default: false,
     },
   });
 
@@ -114,8 +122,14 @@
   const { data: newBookData } = useBookQuery(() => props.idBook, isNewBookEnabled);
 
   const audiobookBookId = computed(() => userbook.value.book?.id ?? 0);
-  const { data: audiobookAvailabilityData, isLoading: loadingAudiobookAvailability } =
-    useAudiobookAvailabilityQuery(audiobookBookId);
+  // Dostępność audiobooka sprawdzana dopiero przy wydaniu Audiobook (odpytuje zewnętrzne księgarnie).
+  const checkAudiobook = computed(
+    () => audiobookBookId.value > 0 && userbook.value.editionType === EditionType.AUDIOBOOK
+  );
+  const { data: audiobookAvailabilityData, isFetching: loadingAudiobookAvailability } = useAudiobookAvailabilityQuery(
+    audiobookBookId,
+    checkAudiobook
+  );
   const audiobookAvailability = computed(() => audiobookAvailabilityData.value ?? null);
 
   // Tylko jedna pozycja na półce może być "W poczekalni" lub "Czytana" (na "Przeczytane" nie ma limitu).
@@ -193,7 +207,19 @@
   watch(readingDateTo, (newDate: Date | null) => {
     if (userbook.value) userbook.value.readTo = newDate;
   });
-  // Planuję: obie daty zablokowane i puste. W trakcie: "czytana do" zablokowana i pusta. Ukończona: obie edytowalne.
+  function today(): Date {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  }
+
+  // „Czytana do” wpisana automatycznie - podpowiedź przy polu, dopóki użytkownik jej nie zmieni.
+  const readToAutoFilled = ref(false);
+  let autoReadTo: Date | null = null;
+  watch(readingDateTo, value => {
+    if (value !== autoReadTo) readToAutoFilled.value = false;
+  });
+
+  // Planuję: bez dat. Czytam: bez daty końca, a brak początku = dziś. Przeczytana: brak końca = dziś.
   watch(
     () => userbook.value.readingStatus,
     status => {
@@ -203,9 +229,32 @@
         readingDateTo.value = null;
       } else if (status === ReadingStatus.READ_NOW) {
         readingDateTo.value = null;
+        if (!readingDateFrom.value) readingDateFrom.value = today();
+      } else if (status === ReadingStatus.READ && !readingDateTo.value) {
+        autoReadTo = today();
+        readingDateTo.value = autoReadTo;
+        readToAutoFilled.value = true;
       }
     }
   );
+
+  //
+  // NAGŁÓWEK: której książki dotyczy okno
+  //
+  const book = computed(() => userbook.value.book);
+  const bookCover = computed(() => (book.value?.cover ? book.value.cover : noCover));
+  const bookAuthors = computed(() => (book.value?.authors ?? []).map(a => `${a.firstName} ${a.lastName}`).join(', '));
+  const bookSeries = computed(() => {
+    const series = book.value?.series;
+    if (!isRealSeries(series)) return null;
+    return book.value?.bookInSeriesNo ? `${series.title} #${book.value.bookInSeriesNo}` : series.title;
+  });
+
+  function requestDelete() {
+    const current = userbook.value;
+    visible.value = false;
+    emit('delete', current);
+  }
   const isValid = () => {
     return (
       showErrorBookstore() ||
@@ -289,6 +338,7 @@
     selectedBookstore.value = null;
     readingDateFrom.value = null;
     readingDateTo.value = null;
+    readToAutoFilled.value = false;
   }
 
   function onDialogHide() {
@@ -342,41 +392,106 @@
     @save="saveBookstore"
     @cancel="showAddBookstoreModal = false"
   />
-  <Dialog v-model:visible="visible" modal :style="{ width: 'min(95vw, 64rem)' }" close-on-escape @hide="onDialogHide">
+  <!-- Komputer: okno 640 px; telefon: pełny ekran ze strzałką ← i przyciskiem „Zapisz” na dole. -->
+  <Dialog
+    v-model:visible="visible"
+    modal
+    close-on-escape
+    class="md:w-160"
+    :pt="{
+      root: {
+        class:
+          'max-md:m-0! max-md:h-dvh! max-md:max-h-none! max-md:w-screen! max-md:max-w-none! max-md:rounded-none! max-md:border-0!',
+      },
+      header: { class: 'items-start! border-b border-surface-200 max-md:px-2! max-md:py-2! dark:border-surface-700' },
+      content: { class: 'pt-5!' },
+      footer: { class: 'border-t border-surface-200 pt-3! dark:border-surface-700' },
+      pcCloseButton: { root: { class: 'max-md:hidden!' } },
+    }"
+    @hide="onDialogHide"
+  >
     <template #header>
-      <p class="text-xl font-medium text-surface-900 dark:text-surface-0">
-        {{ $props.isEdit ? 'Edytuj książkę na półce' : 'Dodaj nową książkę na półkę' }}
-      </p>
+      <div class="flex min-w-0 items-start gap-3">
+        <Button
+          icon="pi pi-arrow-left"
+          text
+          rounded
+          severity="secondary"
+          class="h-11 w-11 shrink-0 md:hidden"
+          aria-label="Wstecz"
+          @click="cancel"
+        />
+        <img
+          v-if="book"
+          :src="bookCover"
+          alt=""
+          class="h-18 w-12 shrink-0 rounded-md border border-surface-200 object-cover md:h-21 md:w-14 dark:border-surface-700"
+        />
+        <div class="flex min-w-0 flex-col gap-1">
+          <span class="text-xs font-semibold uppercase tracking-wider text-surface-600 dark:text-surface-400">
+            {{ isEdit ? 'Edytuj pozycję na półce' : 'Dodaj na półkę' }}
+          </span>
+          <h2 class="line-clamp-2 text-lg font-bold leading-tight text-surface-900 md:text-xl dark:text-surface-0">
+            {{ book?.title ?? 'Wczytywanie…' }}
+          </h2>
+          <p v-if="book" class="truncate text-sm text-surface-700 dark:text-surface-300">
+            {{ bookAuthors
+            }}<template v-if="bookSeries">
+              · <span class="text-primary-700 dark:text-primary-300">{{ bookSeries }}</span></template
+            >
+          </p>
+        </div>
+      </div>
     </template>
-    <div class="max-h-[70vh] overflow-y-auto pr-1">
-      <UserBookFormFields
-        v-model:userbook="userbook"
-        v-model:selected-bookstore="selectedBookstore"
-        v-model:reading-date-from="readingDateFrom"
-        v-model:reading-date-to="readingDateTo"
-        :bookstores="bookstoresData ?? []"
-        :ownership-pill-options="ownershipPillOptions"
-        :edition-pill-options="editionPillOptions"
-        :show-error-bookstore="showErrorBookstore()"
-        :show-error-ownership="showErrorOwnership()"
-        :show-error-edition-type="showErrorEditionType()"
-        :show-error-reading-status="showErrorReadingStatus()"
-        :show-error-date-from="showErrorDateFrom()"
-        :show-error-date-to="showErrorDateTo()"
-        :show-error-duplicate-status="showErrorDuplicateStatus()"
-        :duplicate-status-message="duplicateStatusMessage"
-        :read-to-error-message="getReadToMessage"
-        :loading-bookstore="loadingBookstore"
-        :audiobook-availability="audiobookAvailability"
-        :loading-audiobook-availability="loadingAudiobookAvailability"
-        @bookstore-change="userbook.idBookstore = selectedBookstore ? selectedBookstore.id : 0"
-        @add-bookstore="showAddBookstoreModal = true"
-      />
-    </div>
+
+    <UserBookFormFields
+      v-model:userbook="userbook"
+      v-model:selected-bookstore="selectedBookstore"
+      v-model:reading-date-from="readingDateFrom"
+      v-model:reading-date-to="readingDateTo"
+      :bookstores="bookstoresData ?? []"
+      :ownership-pill-options="ownershipPillOptions"
+      :edition-pill-options="editionPillOptions"
+      :show-error-bookstore="showErrorBookstore()"
+      :show-error-ownership="showErrorOwnership()"
+      :show-error-edition-type="showErrorEditionType()"
+      :show-error-reading-status="showErrorReadingStatus()"
+      :show-error-date-from="showErrorDateFrom()"
+      :show-error-date-to="showErrorDateTo()"
+      :show-error-duplicate-status="showErrorDuplicateStatus()"
+      :duplicate-status-message="duplicateStatusMessage"
+      :read-to-error-message="getReadToMessage"
+      :loading-bookstore="loadingBookstore"
+      :audiobook-availability="audiobookAvailability"
+      :loading-audiobook-availability="loadingAudiobookAvailability"
+      :read-to-auto-filled="readToAutoFilled"
+      @bookstore-change="userbook.idBookstore = selectedBookstore ? selectedBookstore.id : 0"
+      @add-bookstore="showAddBookstoreModal = true"
+    />
+
     <template #footer>
-      <div class="flex flex-row gap-4">
-        <OfficeButton text="Anuluj" btn-type="office-regular" @click="cancel" />
-        <OfficeButton text="Zapisz" btn-type="office-save" @click="submit" />
+      <div class="flex w-full items-center gap-2">
+        <template v-if="deletable && isEdit">
+          <Button
+            icon="pi pi-trash"
+            outlined
+            severity="danger"
+            class="h-12 w-12 shrink-0 md:hidden"
+            aria-label="Usuń z półki"
+            @click="requestDelete"
+          />
+          <Button
+            label="Usuń z półki"
+            icon="pi pi-trash"
+            text
+            severity="danger"
+            class="hidden md:inline-flex"
+            @click="requestDelete"
+          />
+        </template>
+        <span class="hidden flex-1 md:block" />
+        <Button label="Anuluj" text severity="secondary" class="hidden md:inline-flex" @click="cancel" />
+        <Button label="Zapisz" icon="pi pi-check" class="max-md:h-12 max-md:flex-1" @click="submit" />
       </div>
     </template>
   </Dialog>

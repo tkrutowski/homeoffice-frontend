@@ -3,8 +3,15 @@
   import Toast from 'primevue/toast';
   import { VueQueryDevtools } from '@tanstack/vue-query-devtools';
   import { useNotificationsWatcher } from '@/composables/useNotificationsWatcher';
+  import { computed } from 'vue';
+  import { useRoute } from 'vue-router';
 
   const isDev = import.meta.env.DEV;
+
+  // Moduły z mobilnym paskiem (meta `mobileModuleBar`): na telefonie zamiast `TheHeader` własny pasek modułu,
+  // a na dole stała nawigacja - `main` dostaje miejsce na nią (wysokość 4.5rem + bezpieczny obszar iOS).
+  const route = useRoute();
+  const mobileModuleBar = computed(() => route.meta.mobileModuleBar === true);
 
   // Singleton — patrz komentarz w useNotificationsWatcher. Nie wołać nigdzie indziej.
   useNotificationsWatcher();
@@ -13,8 +20,13 @@
 <template>
   <div class="flex min-h-dvh w-full flex-col">
     <Toast class="min-w-max shrink-0" />
-    <TheHeader class="shrink-0" />
-    <main class="flex min-h-0 w-full min-w-0 flex-1 flex-col">
+    <div class="shrink-0" :class="{ 'hidden md:block': mobileModuleBar }">
+      <TheHeader />
+    </div>
+    <main
+      class="flex min-h-0 w-full min-w-0 flex-1 flex-col"
+      :class="{ 'pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-0': mobileModuleBar }"
+    >
       <router-view />
     </main>
     <VueQueryDevtools v-if="isDev" />

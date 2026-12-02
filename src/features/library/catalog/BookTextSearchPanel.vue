@@ -1,5 +1,5 @@
 <script setup lang="ts">
-  import { computed, nextTick, ref, useId, watch, type ComponentPublicInstance } from 'vue';
+  import { computed, nextTick, onMounted, ref, useId, watch, type ComponentPublicInstance } from 'vue';
   import OfficeIconButton from '@/components/OfficeIconButton.vue';
   import FormSectionCard from '@/components/FormSectionCard.vue';
   import SeriesAnswerView from '@/features/library/catalog/SeriesAnswerView.vue';
@@ -40,6 +40,11 @@
       confirmLabel?: string;
       /** Wyszukiwanie po zdjęciu okładki (przycisk aparatu); null/brak = wyłączone. */
       image?: BookImageSearchState | null;
+      /**
+       * Co zrobić po zamontowaniu: `focus` - kursor w polu (`autofocus`, okno dialogowe ustawia go po otwarciu),
+       * `voice` - od razu dyktowanie (skrót mikrofonu na tablicy). null = nic.
+       */
+      autostart?: 'focus' | 'voice' | null;
     }>(),
     {
       examples: () => BOOK_SEARCH_EXAMPLES,
@@ -47,6 +52,7 @@
       compact: false,
       confirmLabel: 'Wypełnij formularz wybraną książką',
       image: null,
+      autostart: null,
     }
   );
 
@@ -113,6 +119,23 @@
     showEmptyError.value = false;
     emit('search', sentence);
   }
+
+  function clearText() {
+    text.value = '';
+    focusInput();
+  }
+
+  // Pole z ikonami w środku: puste → mikrofon + aparat; z tekstem → wyczyść + wyślij (Enter / „Szukaj” na klawiaturze też).
+  const hasText = computed(() => text.value.length > 0);
+  const showMic = computed(() => isSpeechSupported && (!hasText.value || isListening.value));
+  const showCamera = computed(() => !!props.image && !hasText.value && !isListening.value);
+  const showTextActions = computed(() => hasText.value && !isListening.value);
+  /** Licznik znaków dopiero przy zbliżaniu się do limitu. */
+  const showCounter = computed(() => text.value.length > BOOK_SEARCH_MAX_LENGTH - 100);
+
+  onMounted(() => {
+    if (props.autostart === 'voice' && isSpeechSupported) toggleListening();
+  });
 
   function useExample(example: string) {
     text.value = example;
@@ -335,31 +358,32 @@
         <CameraIcon class="h-5 w-5" />
         {{ busy ? 'Poczekaj na zakończenie wyszukiwania…' : 'Upuść zdjęcie okładki' }}
       </div>
-      <label class="text-sm text-surface-600 dark:text-surface-400" :for="inputId">Zapytanie</label>
-      <div class="flex items-center gap-2">
-        <div
-          class="min-w-0 flex-1 overflow-hidden rounded-lg border border-surface-300 bg-surface-0 transition-colors focus-within:border-primary dark:border-surface-600 dark:bg-surface-950"
-          :class="{ 'border-red-500 dark:border-red-400': showEmptyError || isTooLong }"
-        >
-          <InputText
-            :id="inputId"
-            ref="inputRef"
-            v-model="text"
-            :placeholder="placeholder"
-            autocomplete="off"
-            enterkeyhint="search"
-            :disabled="busy"
-            :readonly="isListening"
-            :invalid="showEmptyError || isTooLong"
-            :aria-describedby="hintId"
-            :pt="ptFieldInputTextInField"
-            class="w-full"
-            @keydown.enter.prevent="submit"
-          />
-        </div>
+      <label class="sr-only text-sm text-surface-600 md:not-sr-only dark:text-surface-400" :for="inputId"
+        >Zapytanie</label
+      >
+      <div
+        class="flex min-w-0 items-center overflow-hidden rounded-lg border border-surface-300 bg-surface-0 pr-1 transition-colors focus-within:border-primary dark:border-surface-600 dark:bg-surface-950"
+        :class="{ 'border-red-500 dark:border-red-400': showEmptyError || isTooLong }"
+      >
+        <InputText
+          :id="inputId"
+          ref="inputRef"
+          v-model="text"
+          :placeholder="placeholder"
+          autocomplete="off"
+          enterkeyhint="search"
+          :autofocus="autostart === 'focus'"
+          :disabled="busy"
+          :readonly="isListening"
+          :invalid="showEmptyError || isTooLong"
+          :aria-describedby="hintId"
+          :pt="ptFieldInputTextInField"
+          class="min-w-0 flex-1"
+          @keydown.enter.prevent="submit"
+        />
         <OfficeIconButton
-          v-if="isSpeechSupported"
-          class="h-11 w-11 shrink-0 p-0 text-primary"
+          v-if="showMic"
+          class="h-10 w-10 shrink-0 p-0 text-primary"
           :title="`${isListening ? 'Zatrzymaj dyktowanie' : 'Dyktuj zapytanie'}. ${SPEECH_PRIVACY_NOTE}`"
           :aria-label="isListening ? 'Zatrzymaj dyktowanie' : 'Dyktuj zapytanie'"
           :aria-pressed="isListening"
@@ -373,18 +397,19 @@
           </template>
         </OfficeIconButton>
         <template v-if="image">
+          <!-- Bez `capture`: Android pokazuje wybór aparat / zdjęcia / pliki zamiast od razu aparatu. -->
           <input
             ref="fileInputRef"
             type="file"
             accept="image/*"
-            capture="environment"
             class="hidden"
             tabindex="-1"
             aria-hidden="true"
             @change="onImageSelected"
           />
           <OfficeIconButton
-            class="h-11 w-11 shrink-0 p-0 text-primary"
+            v-if="showCamera"
+            class="h-10 w-10 shrink-0 p-0 text-primary"
             :title="`Zdjęcie okładki. ${IMAGE_HINT}`"
             aria-label="Wyszukaj po zdjęciu okładki"
             :loading="image.loading"
@@ -396,15 +421,25 @@
             </template>
           </OfficeIconButton>
         </template>
-        <OfficeIconButton
-          title="Szukaj"
-          aria-label="Szukaj"
-          icon="pi pi-search"
-          class="h-11 w-11 shrink-0 p-0 text-primary"
-          :loading="loading"
-          :btn-disabled="busy || isTooLong"
-          @click="submit"
-        />
+        <template v-if="showTextActions">
+          <OfficeIconButton
+            title="Wyczyść"
+            aria-label="Wyczyść zapytanie"
+            icon="pi pi-times"
+            class="h-10 w-10 shrink-0 p-0 text-surface-600 dark:text-surface-400"
+            :btn-disabled="busy"
+            @click="clearText"
+          />
+          <OfficeIconButton
+            title="Szukaj"
+            aria-label="Szukaj"
+            icon="pi pi-send"
+            class="h-10 w-10 shrink-0 p-0 text-primary"
+            :loading="loading"
+            :btn-disabled="busy || isTooLong"
+            @click="submit"
+          />
+        </template>
       </div>
 
       <div :id="hintId" class="flex items-start justify-between gap-3 text-sm">
@@ -413,15 +448,25 @@
           <p v-else-if="isTooLong" class="text-red-600 dark:text-red-400">
             Zapytanie może mieć najwyżej {{ BOOK_SEARCH_MAX_LENGTH }} znaków.
           </p>
-          <p v-else-if="isSpeechSupported" class="text-surface-600 dark:text-surface-400">
+          <!-- Telefon: notka o prywatności tylko podczas dyktowania, żeby nie zabierała miejsca nad przykładami. -->
+          <p
+            v-else-if="isSpeechSupported"
+            class="text-surface-600 dark:text-surface-400"
+            :class="isListening ? '' : 'hidden md:block'"
+          >
             {{ SPEECH_PRIVACY_NOTE }}
           </p>
-          <p v-if="image && !showEmptyError && !isTooLong" class="text-surface-600 dark:text-surface-400">
+          <!-- Wklejanie / przeciąganie dotyczy komputera - na telefonie wystarczy przycisk aparatu. -->
+          <p
+            v-if="image && !showEmptyError && !isTooLong"
+            class="hidden text-surface-600 md:block dark:text-surface-400"
+          >
             {{ IMAGE_HINT }}
           </p>
           <p v-if="dropMessage" role="alert" class="text-red-600 dark:text-red-400">{{ dropMessage }}</p>
         </div>
         <span
+          v-if="showCounter"
           class="shrink-0 tabular-nums"
           :class="isTooLong ? 'text-red-600 dark:text-red-400' : 'text-surface-600 dark:text-surface-400'"
         >
@@ -435,12 +480,18 @@
       </p>
       <p v-if="speechError" role="alert" class="text-sm text-red-600 dark:text-red-400">{{ speechError }}</p>
 
-      <div v-if="examples.length > 0" class="mt-1 flex flex-wrap gap-2" role="group" aria-label="Przykłady zapytań">
+      <!-- Telefon: przykłady w jednym przewijanym w bok rzędzie; od md zawijane. -->
+      <div
+        v-if="examples.length > 0"
+        class="-mx-1 mt-1 flex gap-2 overflow-x-auto px-1 pb-1 md:mx-0 md:flex-wrap md:overflow-visible md:px-0 md:pb-0"
+        role="group"
+        aria-label="Przykłady zapytań"
+      >
         <button
           v-for="example in examples"
           :key="example"
           type="button"
-          class="rounded-full border border-surface-300 bg-surface-0 px-3 py-1 text-left text-sm text-surface-700 transition-colors hover:border-primary hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60 dark:border-surface-600 dark:bg-surface-950 dark:text-surface-200"
+          class="shrink-0 whitespace-nowrap rounded-full border border-surface-300 bg-surface-0 px-3 py-1.5 text-left text-sm md:shrink md:whitespace-normal md:py-1 text-surface-700 transition-colors hover:border-primary hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60 dark:border-surface-600 dark:bg-surface-950 dark:text-surface-200"
           :disabled="busy"
           @click="useExample(example)"
         >

@@ -1,26 +1,23 @@
 <script setup lang="ts">
   import { computed, type PropType } from 'vue';
   import OfficeIconButton from '@/components/OfficeIconButton.vue';
-  import FormSectionCard from '@/components/FormSectionCard.vue';
   import LibraryOptionPills from '@/features/library/shelf/LibraryOptionPills.vue';
-  import ReadingStatusStepper from '@/features/library/shelf/ReadingStatusStepper.vue';
   import { AUDIOBOOK_PLATFORM_ORDER, getPlatformIcon } from '@/features/library/shelf/audiobookPlatformIcons';
   import { ptDatePickerField, ptSelectInField, ptTextareaField } from '@/config/formFieldPt';
-  import { ReadingStatus } from '@/features/library/shelf/types';
+  import { EditionType, ReadingStatus } from '@/features/library/shelf/types';
   import type {
     AudiobookAvailabilityResponse,
     AudiobookAvailabilityResult,
     Bookstore,
     UserBook,
   } from '@/features/library/shelf/types';
-  import {
-    BookmarkIcon,
-    BuildingStorefrontIcon,
-    ClockIcon,
-    DocumentTextIcon,
-    PhotoIcon,
-  } from '@heroicons/vue/24/outline';
+  import { BuildingStorefrontIcon } from '@heroicons/vue/24/outline';
 
+  /**
+   * Pola pozycji na półce (dodawanie / edycja), jedna kolumna: stan czytania + daty, wydanie i własność
+   * (+ dostępność audiobooka tylko przy wydaniu Audiobook), księgarnia, notatki. Nagłówek z książką i przyciski
+   * są w `AddEditUserBookDialog`.
+   */
   const userbook = defineModel<UserBook>('userbook', { required: true });
   const selectedBookstore = defineModel<Bookstore | null>('selectedBookstore', { default: null });
   const readingDateFrom = defineModel<Date | null>('readingDateFrom', { default: null });
@@ -87,6 +84,11 @@
       type: Boolean,
       default: false,
     },
+    /** „Czytana do” wpisana automatycznie (po wybraniu „Przeczytana”) - podpowiedź przy polu. */
+    readToAutoFilled: {
+      type: Boolean,
+      default: false,
+    },
   });
 
   const emit = defineEmits<{
@@ -94,9 +96,13 @@
     addBookstore: [];
   }>();
 
-  const showAudiobookHeaderActions = computed(
-    () => props.loadingAudiobookAvailability || (props.audiobookAvailability?.results?.length ?? 0) > 0
-  );
+  const READING_STATUS_OPTIONS = [
+    { value: ReadingStatus.NOT_READ, label: 'Planuję', icon: 'pi pi-bookmark' },
+    { value: ReadingStatus.READ_NOW, label: 'Czytam', icon: 'pi pi-book' },
+    { value: ReadingStatus.READ, label: 'Przeczytana', icon: 'pi pi-check' },
+  ];
+
+  const isAudiobook = computed(() => userbook.value.editionType === EditionType.AUDIOBOOK);
 
   const sortedAudiobookPlatforms = computed((): AudiobookAvailabilityResult[] => {
     const results = props.audiobookAvailability?.results ?? [];
@@ -106,206 +112,169 @@
     );
   });
 
-  function unavailableTitle(platformName: string): string {
-    return `${platformName} — niedostępny`;
+  // Planuję: bez dat. Czytam: tylko „od”. Przeczytana: obie.
+  const showDateFrom = computed(() => userbook.value.readingStatus !== ReadingStatus.NOT_READ);
+  const showDateTo = computed(() => userbook.value.readingStatus === ReadingStatus.READ);
+
+  function today(): Date {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate());
   }
 
-  // Planuję: obie daty zablokowane. W trakcie: tylko "od" edytowalne. Ukończona: obie edytowalne.
-  const isDateFromDisabled = computed(() => userbook.value.readingStatus === ReadingStatus.NOT_READ);
-  const isDateToDisabled = computed(() => userbook.value.readingStatus !== ReadingStatus.READ);
+  const labelClass = 'text-sm text-surface-600 dark:text-surface-400';
+  const legendClass = 'mb-3 font-bold text-surface-900 dark:text-surface-0';
+  const errorClass = 'text-sm text-red-600 dark:text-red-400';
 </script>
 
 <template>
   <div class="flex flex-col gap-6">
-    <div class="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_min(280px,35%)] lg:items-start">
-      <div class="flex flex-col gap-6">
-        <FormSectionCard title="Źródło" :icon="BuildingStorefrontIcon">
-          <template v-if="showAudiobookHeaderActions" #header-actions>
-            <div class="flex items-center gap-2">
-              <span
-                v-if="loadingAudiobookAvailability"
-                class="inline-flex h-7 w-7 shrink-0 items-center justify-center"
-                role="status"
-                aria-label="Sprawdzanie dostępności audiobooków"
-              >
-                <span
-                  class="h-5 w-5 animate-spin rounded-full border-2 border-surface-300 border-t-primary dark:border-surface-600 dark:border-t-primary"
-                  aria-hidden="true"
-                />
-              </span>
-              <template v-else>
-                <template v-for="platform in sortedAudiobookPlatforms" :key="platform.bookstoreId">
-                  <a
-                    v-if="platform.available && platform.url"
-                    :href="platform.url"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    :title="platform.platformName"
-                    class="inline-flex shrink-0 rounded-sm transition-opacity hover:opacity-80"
-                  >
-                    <img
-                      :src="getPlatformIcon(platform.bookstoreId)"
-                      :alt="platform.platformName"
-                      class="h-7 w-7 object-contain"
-                    />
-                  </a>
-                  <span v-else :title="unavailableTitle(platform.platformName)" class="inline-flex shrink-0">
-                    <img
-                      :src="getPlatformIcon(platform.bookstoreId)"
-                      :alt="unavailableTitle(platform.platformName)"
-                      class="h-7 w-7 object-contain grayscale opacity-60"
-                    />
-                  </span>
-                </template>
-              </template>
-            </div>
-          </template>
-          <div class="flex flex-col gap-2">
-            <label class="text-sm text-surface-600 dark:text-surface-400" for="userbook-bookstore">Księgarnia</label>
-            <div class="flex gap-2">
-              <div
-                class="flex min-h-11 min-w-0 flex-1 overflow-hidden rounded-lg border border-surface-300 bg-surface-0 transition-colors focus-within:border-primary dark:border-surface-600 dark:bg-surface-950"
-                :class="{ 'border-red-500 dark:border-red-400': showErrorBookstore }"
-              >
-                <div
-                  class="flex shrink-0 items-center border-r border-surface-300 px-3 text-surface-500 dark:border-surface-600 dark:text-surface-400"
-                >
-                  <BuildingStorefrontIcon class="h-5 w-5" aria-hidden="true" />
-                </div>
-                <Select
-                  id="userbook-bookstore"
-                  v-model="selectedBookstore"
-                  :options="bookstores"
-                  option-label="name"
-                  :loading="loadingBookstore"
-                  :pt="ptSelectInField"
-                  class="min-w-0 flex-1"
-                  @change="emit('bookstoreChange')"
-                />
-              </div>
-              <OfficeIconButton
-                title="Dodaj księgarnię"
-                :icon="loadingBookstore ? 'pi pi-spin pi-spinner' : 'pi pi-plus'"
-                class="h-9 w-9 shrink-0 self-center p-0 text-primary"
-                @click="emit('addBookstore')"
-              />
-            </div>
-            <small v-if="showErrorBookstore" class="text-sm text-red-600 dark:text-red-400">
-              Pole jest wymagane.
-            </small>
-          </div>
-        </FormSectionCard>
+    <!-- `min-w-0` na fieldset: domyślnie ma min-inline-size: min-content i rozpychałby okno na telefonie. -->
+    <!-- STAN CZYTANIA -->
+    <fieldset class="flex min-w-0 flex-col gap-3">
+      <legend :class="legendClass">Stan czytania</legend>
+      <LibraryOptionPills
+        v-model="userbook.readingStatus"
+        :options="READING_STATUS_OPTIONS"
+        :invalid="showErrorReadingStatus || showErrorDuplicateStatus"
+      />
+      <small v-if="showErrorReadingStatus" :class="errorClass">Pole jest wymagane.</small>
+      <small v-if="showErrorDuplicateStatus" :class="errorClass">{{ duplicateStatusMessage }}</small>
 
-        <FormSectionCard title="Własność i format" :icon="BookmarkIcon">
-          <div class="flex flex-col gap-5">
-            <div class="flex flex-col gap-2">
-              <span class="text-sm text-surface-600 dark:text-surface-400">Własność</span>
-              <LibraryOptionPills
-                v-model="userbook.ownershipStatus"
-                class="w-full"
-                :options="ownershipPillOptions"
-                :invalid="showErrorOwnership"
-              />
-              <small v-if="showErrorOwnership" class="text-sm text-red-600 dark:text-red-400">
-                Pole jest wymagane.
-              </small>
-            </div>
-            <div class="flex flex-col gap-2">
-              <span class="text-sm text-surface-600 dark:text-surface-400">Rodzaj wydania</span>
-              <LibraryOptionPills
-                v-model="userbook.editionType"
-                class="w-full"
-                :options="editionPillOptions"
-                :invalid="showErrorEditionType"
-              />
-              <small v-if="showErrorEditionType" class="text-sm text-red-600 dark:text-red-400">
-                Pole jest wymagane.
-              </small>
-            </div>
+      <div v-if="showDateFrom" class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div class="flex flex-col gap-1.5">
+          <label :class="labelClass" for="userbook-date-from">Czytana od</label>
+          <div class="flex gap-2">
+            <DatePicker
+              id="userbook-date-from"
+              v-model="readingDateFrom"
+              show-icon
+              date-format="dd.mm.yy"
+              :invalid="showErrorDateFrom"
+              :pt="ptDatePickerField"
+              class="min-w-0 flex-1"
+            />
+            <Button label="Dziś" text size="small" class="shrink-0" @click="readingDateFrom = today()" />
           </div>
-        </FormSectionCard>
-
-        <FormSectionCard title="Postęp czytania" :icon="ClockIcon">
-          <div class="flex flex-col gap-5">
-            <div class="flex flex-col gap-2">
-              <span class="text-sm text-surface-600 dark:text-surface-400">Stan czytania</span>
-              <ReadingStatusStepper
-                v-model="userbook.readingStatus"
-                class="w-full"
-                :invalid="showErrorReadingStatus || showErrorDuplicateStatus"
-              />
-              <small v-if="showErrorReadingStatus" class="text-sm text-red-600 dark:text-red-400">
-                Pole jest wymagane.
-              </small>
-              <small v-if="showErrorDuplicateStatus" class="text-sm text-red-600 dark:text-red-400">
-                {{ duplicateStatusMessage }}
-              </small>
-            </div>
-            <div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
-              <div class="flex flex-col gap-2">
-                <label class="text-sm text-surface-600 dark:text-surface-400" for="userbook-date-from"
-                  >Czytana od</label
-                >
-                <DatePicker
-                  id="userbook-date-from"
-                  v-model="readingDateFrom"
-                  show-icon
-                  show-button-bar
-                  date-format="yy-mm-dd"
-                  :disabled="isDateFromDisabled"
-                  :invalid="showErrorDateFrom"
-                  :pt="ptDatePickerField"
-                />
-                <small v-if="showErrorDateFrom" class="text-sm text-red-600 dark:text-red-400">
-                  Pole jest wymagane.
-                </small>
-              </div>
-              <div class="flex flex-col gap-2">
-                <label class="text-sm text-surface-600 dark:text-surface-400" for="userbook-date-to">Czytana do</label>
-                <DatePicker
-                  id="userbook-date-to"
-                  v-model="readingDateTo"
-                  show-icon
-                  show-button-bar
-                  date-format="yy-mm-dd"
-                  :disabled="isDateToDisabled"
-                  :invalid="showErrorDateTo"
-                  :pt="ptDatePickerField"
-                />
-                <small v-if="showErrorDateTo" class="text-sm text-red-600 dark:text-red-400">
-                  {{ readToErrorMessage }}
-                </small>
-              </div>
-            </div>
+          <small v-if="showErrorDateFrom" :class="errorClass">Pole jest wymagane.</small>
+        </div>
+        <div v-if="showDateTo" class="flex flex-col gap-1.5">
+          <label :class="labelClass" for="userbook-date-to">
+            Czytana do
+            <span v-if="readToAutoFilled" class="text-primary"> · ustawiono dziś</span>
+          </label>
+          <div class="flex gap-2">
+            <DatePicker
+              id="userbook-date-to"
+              v-model="readingDateTo"
+              show-icon
+              date-format="dd.mm.yy"
+              :invalid="showErrorDateTo"
+              :pt="ptDatePickerField"
+              class="min-w-0 flex-1"
+            />
+            <Button label="Dziś" text size="small" class="shrink-0" @click="readingDateTo = today()" />
           </div>
-        </FormSectionCard>
+          <small v-if="showErrorDateTo" :class="errorClass">{{ readToErrorMessage }}</small>
+        </div>
       </div>
+    </fieldset>
 
-      <FormSectionCard title="Okładka" :icon="PhotoIcon" class="lg:sticky lg:top-4">
+    <div class="h-px bg-surface-200 dark:bg-surface-700" />
+
+    <!-- WYDANIE I WŁASNOŚĆ -->
+    <fieldset class="flex min-w-0 flex-col gap-4">
+      <legend :class="legendClass">Wydanie i własność</legend>
+      <div class="flex flex-col gap-1.5">
+        <span :class="labelClass">Wydanie</span>
+        <LibraryOptionPills
+          v-model="userbook.editionType"
+          :options="editionPillOptions"
+          :invalid="showErrorEditionType"
+        />
+        <small v-if="showErrorEditionType" :class="errorClass">Pole jest wymagane.</small>
+        <!-- Dostępność audiobooka - tylko przy wydaniu Audiobook (sprawdzanie startuje dopiero wtedy). -->
         <div
-          class="flex items-center justify-center overflow-hidden rounded-xl border border-surface-200 bg-surface-100 p-3 dark:border-surface-700 dark:bg-surface-950"
+          v-if="isAudiobook"
+          class="flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-1 text-sm text-surface-600 dark:text-surface-400"
+          aria-live="polite"
         >
-          <img
-            v-if="userbook.book && userbook.book.cover.length > 0"
-            :src="userbook.book.cover"
-            class="max-h-[420px] w-auto max-w-full rounded-lg object-contain"
-            alt="Okładka do książki"
-          />
-          <img
-            v-else
-            src="@/assets/images/no_cover.jpg"
-            class="max-h-[300px] w-auto max-w-full rounded-lg object-contain opacity-80"
-            alt="Brak okładki"
+          <span v-if="loadingAudiobookAvailability" class="flex items-center gap-2">
+            <i class="pi pi-spin pi-spinner" aria-hidden="true" /> Sprawdzam dostępność audiobooka…
+          </span>
+          <template v-else-if="sortedAudiobookPlatforms.length > 0">
+            <span>Dostępność:</span>
+            <template v-for="platform in sortedAudiobookPlatforms" :key="platform.bookstoreId">
+              <a
+                v-if="platform.available && platform.url"
+                :href="platform.url"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inline-flex items-center gap-1.5 font-medium text-green-700 hover:underline dark:text-green-400"
+              >
+                <img :src="getPlatformIcon(platform.bookstoreId)" alt="" class="h-5 w-5 object-contain" />
+                {{ platform.platformName }}
+              </a>
+              <span v-else class="inline-flex items-center gap-1.5 text-surface-500 line-through">
+                <img
+                  :src="getPlatformIcon(platform.bookstoreId)"
+                  alt=""
+                  class="h-5 w-5 object-contain opacity-60 grayscale"
+                />
+                {{ platform.platformName }}
+              </span>
+            </template>
+          </template>
+        </div>
+      </div>
+      <div class="flex flex-col gap-1.5">
+        <span :class="labelClass">Własność</span>
+        <LibraryOptionPills
+          v-model="userbook.ownershipStatus"
+          :options="ownershipPillOptions"
+          :invalid="showErrorOwnership"
+        />
+        <small v-if="showErrorOwnership" :class="errorClass">Pole jest wymagane.</small>
+      </div>
+      <div class="flex flex-col gap-1.5">
+        <label :class="labelClass" for="userbook-bookstore">Księgarnia</label>
+        <div class="flex gap-2">
+          <div
+            class="flex min-h-11 min-w-0 flex-1 overflow-hidden rounded-lg border border-surface-300 bg-surface-0 transition-colors focus-within:border-primary dark:border-surface-600 dark:bg-surface-950"
+            :class="{ 'border-red-500 dark:border-red-400': showErrorBookstore }"
+          >
+            <div
+              class="flex shrink-0 items-center border-r border-surface-300 px-3 text-surface-500 dark:border-surface-600 dark:text-surface-400"
+            >
+              <BuildingStorefrontIcon class="h-5 w-5" aria-hidden="true" />
+            </div>
+            <Select
+              id="userbook-bookstore"
+              v-model="selectedBookstore"
+              :options="bookstores"
+              option-label="name"
+              :loading="loadingBookstore"
+              :pt="ptSelectInField"
+              class="min-w-0 flex-1"
+              @change="emit('bookstoreChange')"
+            />
+          </div>
+          <OfficeIconButton
+            title="Dodaj księgarnię"
+            :icon="loadingBookstore ? 'pi pi-spin pi-spinner' : 'pi pi-plus'"
+            class="h-11 w-11 shrink-0 self-center p-0 text-primary"
+            @click="emit('addBookstore')"
           />
         </div>
-      </FormSectionCard>
-    </div>
-
-    <FormSectionCard title="Dodatkowe informacje" :icon="DocumentTextIcon">
-      <div class="flex flex-col gap-2">
-        <label class="text-sm text-surface-600 dark:text-surface-400" for="userbook-info">Notatki</label>
-        <Textarea id="userbook-info" v-model="userbook.info" fluid rows="3" cols="30" :pt="ptTextareaField" />
+        <small v-if="showErrorBookstore" :class="errorClass">Pole jest wymagane.</small>
       </div>
-    </FormSectionCard>
+    </fieldset>
+
+    <div class="h-px bg-surface-200 dark:bg-surface-700" />
+
+    <!-- NOTATKI -->
+    <div class="flex flex-col gap-1.5">
+      <label class="font-bold text-surface-900 dark:text-surface-0" for="userbook-info">Notatki</label>
+      <Textarea id="userbook-info" v-model="userbook.info" fluid rows="3" auto-resize :pt="ptTextareaField" />
+    </div>
   </div>
 </template>
