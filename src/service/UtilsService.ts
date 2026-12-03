@@ -323,6 +323,15 @@ export const UtilsService = {
     return data?.message ?? fallback;
   },
 
+  /** Polska odmiana po liczbie: `pluralPl(1, 'książka', 'książki', 'książek')` → „książka”, 3 → „książki”, 5 / 12 / 25 → „książek”. */
+  pluralPl(count: number, one: string, few: string, many: string): string {
+    const abs = Math.abs(count);
+    if (abs === 1) return one;
+    const lastDigit = abs % 10;
+    const lastTwo = abs % 100;
+    return lastDigit >= 2 && lastDigit <= 4 && (lastTwo < 12 || lastTwo > 14) ? few : many;
+  },
+
   /** Normalizacja koloru hex do #RRGGBB (uppercase). */
   normalizeHexColor(color: string | null | undefined): string | undefined {
     if (!color?.trim()) return undefined;

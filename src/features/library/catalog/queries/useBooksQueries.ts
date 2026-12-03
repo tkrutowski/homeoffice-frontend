@@ -1,4 +1,4 @@
-import { useQuery, type UseQueryOptions } from '@tanstack/vue-query';
+import { useInfiniteQuery, useQuery, type UseQueryOptions } from '@tanstack/vue-query';
 import { computed, toValue, type MaybeRefOrGetter } from 'vue';
 import {
   fetchAudiobookAvailability,
@@ -13,7 +13,7 @@ import { libraryKeys, type BookPageParams } from '@/features/library/_shared/que
 import type { AudiobookAvailabilityResponse } from '@/features/library/shelf/types';
 import { bindQueryArgs } from '@/config/bindQueryArgs';
 
-export function useBooksPageQuery(params: MaybeRefOrGetter<BookPageParams>) {
+export function useBooksPageQuery(params: MaybeRefOrGetter<BookPageParams>, enabled: MaybeRefOrGetter<boolean> = true) {
   const { queryKey, argsFor } = bindQueryArgs(
     () => libraryKeys.books.page(toValue(params)),
     () => [toValue(params)] as const
@@ -21,6 +21,32 @@ export function useBooksPageQuery(params: MaybeRefOrGetter<BookPageParams>) {
   return useQuery({
     queryKey,
     queryFn: ({ queryKey }) => fetchBooksPage(...argsFor(queryKey)),
+    enabled: computed(() => toValue(enabled)),
+    refetchOnWindowFocus: false,
+  });
+}
+
+/** Lista doczytywana stronami („Pokaż więcej” na telefonie); te same filtry co `useBooksPageQuery`. */
+export function useBooksInfiniteQuery(
+  params: MaybeRefOrGetter<Omit<BookPageParams, 'page'>>,
+  enabled: MaybeRefOrGetter<boolean> = true
+) {
+  const { queryKey, argsFor } = bindQueryArgs(
+    () => libraryKeys.books.infinite(toValue(params)),
+    () => [toValue(params)] as const
+  );
+  return useInfiniteQuery({
+    queryKey,
+    queryFn: ({ queryKey, pageParam }) => {
+      const [baseParams] = argsFor(queryKey);
+      return fetchBooksPage({ ...baseParams, page: pageParam });
+    },
+    initialPageParam: 0,
+    getNextPageParam: (lastPage, allPages) => {
+      const loaded = allPages.reduce((sum, page) => sum + page.content.length, 0);
+      return lastPage.content.length > 0 && loaded < lastPage.totalElements ? lastPage.number + 1 : undefined;
+    },
+    enabled: computed(() => toValue(enabled)),
     refetchOnWindowFocus: false,
   });
 }

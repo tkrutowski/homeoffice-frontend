@@ -26,6 +26,7 @@ export const libraryKeys = {
   books: {
     all: () => [...libraryKeys.all, 'books'] as const,
     page: (params: BookPageParams) => [...libraryKeys.books.all(), 'page', params] as const,
+    infinite: (params: Omit<BookPageParams, 'page'>) => [...libraryKeys.books.all(), 'infinite', params] as const,
     detail: (id: number) => [...libraryKeys.books.all(), 'detail', id] as const,
     byAuthor: (authorId: number) => [...libraryKeys.books.all(), 'author', authorId] as const,
     bySeries: (seriesId: number) => [...libraryKeys.books.all(), 'series', seriesId] as const,

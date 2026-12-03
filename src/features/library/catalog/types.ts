@@ -1,19 +1,9 @@
 import type { Author } from '@/features/library/authors/types';
 import type { Series } from '@/features/library/series/types';
+import type { ReadingStatus } from '@/features/library/shelf/types';
 
 export type { Author } from '@/features/library/authors/types';
 export type { Series } from '@/features/library/series/types';
-
-export interface BookDto {
-  id: number;
-  series: string;
-  authors: string;
-  categories: string;
-  title: string;
-  description: string;
-  cover: string;
-  bookInSeriesNo: string;
-}
 
 export interface Category {
   id: number;
@@ -29,6 +19,11 @@ export interface Book {
   description: string;
   cover: string;
   bookInSeriesNo: string;
+  /**
+   * Tylko z `GET /book/page`: najważniejszy status książki na mojej półce (READ_NOW > NOT_READ > READ),
+   * `null` = nie ma jej na półce. Inne endpointy go nie zwracają.
+   */
+  shelfStatus?: ReadingStatus | null;
 }
 
 //

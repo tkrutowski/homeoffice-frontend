@@ -1,4 +1,4 @@
-export type { Book, BookDto, Category } from '@/features/library/catalog/types';
+export type { Book, Category } from '@/features/library/catalog/types';
 export type { Author } from '@/features/library/authors/types';
 export type { Series } from '@/features/library/series/types';
 export type { Bookstore } from '@/features/library/bookstores/types';

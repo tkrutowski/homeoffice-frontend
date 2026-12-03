@@ -1,5 +1,6 @@
 <script setup lang="ts">
-  import { computed, onBeforeUnmount, ref, watch } from 'vue';
+  import { computed, ref, watch } from 'vue';
+  import { useMediaQuery } from '@/composables/useMediaQuery';
   import { useRouter } from 'vue-router';
   import moment from 'moment';
   import noCover from '@/assets/images/no_cover.png';
@@ -15,6 +16,8 @@
   import { hasSupportedSeriesSource, isRealSeries } from '@/features/library/series/seriesSource';
   import SeriesCarouselInfoDialog from '@/features/library/series/SeriesCarouselInfoDialog.vue';
   import ReadNowActions from '@/features/library/shelf/ReadNowActions.vue';
+  import DeleteBookConfirm from '@/features/library/catalog/DeleteBookConfirm.vue';
+  import type { MenuItem } from 'primevue/menuitem';
   import { ReadingStatus, type Book, type UserBook } from '@/features/library/shelf/types';
   import { TranslationService } from '@/service/TranslationService';
 
@@ -114,11 +117,22 @@
   const actions = ref<InstanceType<typeof ReadNowActions> | null>(null);
 
   // Telefon: pasek akcji w jednym rzędzie - „Edytuj w katalogu” jako sama ikona, krótsza etykieta „Co dalej?”.
-  const wideQuery = window.matchMedia('(min-width: 768px)');
-  const isWide = ref(wideQuery.matches);
-  const onWideChange = (event: MediaQueryListEvent) => (isWide.value = event.matches);
-  wideQuery.addEventListener('change', onWideChange);
-  onBeforeUnmount(() => wideQuery.removeEventListener('change', onWideChange));
+  const isWide = useMediaQuery('(min-width: 768px)');
+
+  // „⋮” w nagłówku: rzadkie akcje na samej książce w katalogu.
+  const deleteConfirm = ref<InstanceType<typeof DeleteBookConfirm> | null>(null);
+  const moreMenu = ref();
+  const moreMenuItems: MenuItem[] = [
+    { label: 'Edytuj w katalogu', icon: 'pi pi-pencil', command: () => void editInCatalog() },
+    { separator: true },
+    {
+      label: 'Usuń z katalogu',
+      icon: 'pi pi-trash',
+      command: () => {
+        if (book.value) deleteConfirm.value?.ask(book.value);
+      },
+    },
+  ];
 
   async function editInCatalog() {
     if (!book.value) return;
@@ -132,6 +146,7 @@
   <!-- Poza Drawer: okna akcji (np. propozycja następnego tomu) mają przetrwać zamknięcie karty. -->
   <ReadNowActions ref="actions" />
   <SeriesCarouselInfoDialog v-if="series" v-model:visible="showSeriesDialog" :series="series" />
+  <DeleteBookConfirm ref="deleteConfirm" @deleted="closeBookDetails" />
 
   <Drawer
     v-model:visible="visible"
@@ -144,7 +159,7 @@
     }"
   >
     <template #header>
-      <div class="flex items-center gap-1">
+      <div class="flex flex-1 items-center gap-1">
         <Button
           icon="pi pi-arrow-left"
           text
@@ -157,6 +172,18 @@
         <span class="text-xs font-semibold uppercase tracking-widest text-surface-600 dark:text-surface-400">
           Karta książki
         </span>
+        <Button
+          v-if="book"
+          icon="pi pi-ellipsis-v"
+          text
+          rounded
+          severity="secondary"
+          class="ml-auto h-11 w-11 md:h-10 md:w-10"
+          aria-label="Więcej akcji"
+          aria-haspopup="true"
+          @click="moreMenu?.toggle($event)"
+        />
+        <Menu ref="moreMenu" :model="moreMenuItems" popup />
       </div>
     </template>
 
