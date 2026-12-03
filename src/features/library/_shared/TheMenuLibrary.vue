@@ -1,5 +1,6 @@
 <script setup lang="ts">
   import { computed, ref } from 'vue';
+  import { useRoute } from 'vue-router';
   import { useIsFetching } from '@tanstack/vue-query';
   import { useAuthorizationStore } from '@/stores/authorization.ts';
   import { libraryKeys } from '@/features/library/_shared/queryKeys';
@@ -17,6 +18,9 @@
    * „Nowa książka” i pasek ładowania pod spodem. Wylogowanie jest w menu konta w `TheHeader`.
    */
   const authorizationStore = useAuthorizationStore();
+  // Formularz na telefonie ma własny nagłówek i przycisk zapisu (meta `mobileFormPage`).
+  const route = useRoute();
+  const mobileFormPage = computed(() => route.meta.mobileFormPage === true);
   const activeSection = useLibrarySection();
 
   // Telefon: ikona ✦ w górnym pasku poza tablicą (tam jest pasek „Zapytaj bibliotekę”).
@@ -38,8 +42,10 @@
 </script>
 
 <template>
-  <LibraryMobileTopBar class="md:hidden" :loading="allLoading" :show-ask="showAskButton" @ask="openAsk" />
-  <LibraryBottomNav class="md:hidden" @more="showMoreSheet = true" />
+  <template v-if="!mobileFormPage">
+    <LibraryMobileTopBar class="md:hidden" :loading="allLoading" :show-ask="showAskButton" @ask="openAsk" />
+    <LibraryBottomNav class="md:hidden" @more="showMoreSheet = true" />
+  </template>
   <LibraryMoreSheet v-model:visible="showMoreSheet" @ask="openAsk" />
 
   <div

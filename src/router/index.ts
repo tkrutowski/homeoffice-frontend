@@ -4,6 +4,11 @@ declare module 'vue-router' {
   interface RouteMeta {
     /** Na telefonie (< md) moduł ma własny górny pasek i dolną nawigację - globalny `TheHeader` jest ukryty. */
     mobileModuleBar?: boolean;
+    /**
+     * Formularz na telefonie: bez górnego paska modułu i dolnej nawigacji - widok ma własny nagłówek „←”
+     * i przyklejony przycisk zapisu (działa razem z `mobileModuleBar`).
+     */
+    mobileFormPage?: boolean;
   }
 }
 import HomeView from '@/views/MainHomeView.vue';
@@ -147,7 +152,7 @@ const routes = [
     path: '/library/book/:isEdit/:bookId',
     name: 'Book',
     component: BookView,
-    meta: { mobileModuleBar: true },
+    meta: { mobileModuleBar: true, mobileFormPage: true },
     props: true,
   },
   {

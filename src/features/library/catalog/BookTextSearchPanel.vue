@@ -45,6 +45,11 @@
        * `voice` - od razu dyktowanie (skrót mikrofonu na tablicy). null = nic.
        */
       autostart?: 'focus' | 'voice' | null;
+      /**
+       * Formularz książki: wklejony adres strony (http…, www…) zamiast wyszukiwania zdaniem importuje książkę
+       * (`importLink`), pod polem jest wtedy opcja „Odczytaj przez AI”.
+       */
+      urlImport?: boolean;
     }>(),
     {
       examples: () => BOOK_SEARCH_EXAMPLES,
@@ -53,6 +58,7 @@
       confirmLabel: 'Wypełnij formularz wybraną książką',
       image: null,
       autostart: null,
+      urlImport: false,
     }
   );
 
@@ -66,11 +72,20 @@
     importUrl: [url: string];
     openBook: [bookId: number];
     searchImage: [file: File];
+    /** Tylko z `urlImport`: import książki z adresu; `ai` = odczyt strony przez model AI. */
+    importLink: [url: string, ai: boolean];
   }>();
 
   const busy = computed(() => props.loading || props.importLoading);
   const trimmedText = computed(() => text.value.trim());
-  const isTooLong = computed(() => text.value.length > BOOK_SEARCH_MAX_LENGTH);
+  /** Adres strony książki (tylko z `urlImport`): zamiast zdania idzie import. */
+  const linkUrl = computed<string | null>(() => {
+    if (!props.urlImport) return null;
+    const value = trimmedText.value;
+    if (!/^(https?:\/\/|www\.)\S+$/i.test(value)) return null;
+    return value.toLowerCase().startsWith('www.') ? `https://${value}` : value;
+  });
+  const isTooLong = computed(() => !linkUrl.value && text.value.length > BOOK_SEARCH_MAX_LENGTH);
   const showEmptyError = ref(false);
 
   const inputRef = ref<ComponentPublicInstance | null>(null);
@@ -108,7 +123,16 @@
     }
     if (isTooLong.value) return;
     showEmptyError.value = false;
+    if (linkUrl.value) {
+      emit('importLink', linkUrl.value, false);
+      return;
+    }
     emit('search', trimmedText.value);
+  }
+
+  function importWithAi() {
+    if (busy.value || !linkUrl.value) return;
+    emit('importLink', linkUrl.value, true);
   }
 
   /** Ponowienie pytania gotowym zdaniem (wybór cyklu przy niejednoznaczności, „pokaż wszystkie”). */
@@ -332,11 +356,13 @@
       compact
         ? {}
         : {
-            title: 'Wyszukiwanie zdaniem',
+            title: urlImport ? 'Znajdź i uzupełnij automatycznie' : 'Wyszukiwanie zdaniem',
             icon: ChatBubbleLeftRightIcon,
-            description: image
-              ? 'Wpisz, podyktuj albo zrób zdjęcie okładki: książkę po tytule i autorze albo tomy cyklu.'
-              : 'Wpisz albo podyktuj, czego szukasz: książkę po tytule i autorze albo tomy cyklu.',
+            description: urlImport
+              ? 'Wklej adres strony książki (np. lubimyczytac.pl), wpisz albo podyktuj tytuł i autora, albo zrób zdjęcie okładki.'
+              : image
+                ? 'Wpisz, podyktuj albo zrób zdjęcie okładki: książkę po tytule i autorze albo tomy cyklu.'
+                : 'Wpisz albo podyktuj, czego szukasz: książkę po tytule i autorze albo tomy cyklu.',
             class: 'mb-6',
           }
     "
@@ -431,8 +457,8 @@
             @click="clearText"
           />
           <OfficeIconButton
-            title="Szukaj"
-            aria-label="Szukaj"
+            :title="linkUrl ? 'Importuj z adresu' : 'Szukaj'"
+            :aria-label="linkUrl ? 'Importuj z adresu' : 'Szukaj'"
             icon="pi pi-send"
             class="h-10 w-10 shrink-0 p-0 text-primary"
             :loading="loading"
@@ -464,6 +490,17 @@
             {{ IMAGE_HINT }}
           </p>
           <p v-if="dropMessage" role="alert" class="text-red-600 dark:text-red-400">{{ dropMessage }}</p>
+          <p v-if="linkUrl" class="flex flex-wrap items-center gap-x-2 text-surface-700 dark:text-surface-200">
+            <span>Enter – import z tego adresu.</span>
+            <button
+              type="button"
+              class="font-semibold text-primary hover:underline disabled:opacity-50"
+              :disabled="busy"
+              @click="importWithAi"
+            >
+              Strona się nie wczytuje? Odczytaj ją przez AI
+            </button>
+          </p>
         </div>
         <span
           v-if="showCounter"

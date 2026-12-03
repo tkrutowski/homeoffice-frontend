@@ -2,7 +2,6 @@
   import { useQueryClient } from '@tanstack/vue-query';
   import { useRoute } from 'vue-router';
   import { computed, nextTick, onMounted, ref, watch } from 'vue';
-  import OfficeButton from '@/components/OfficeButton.vue';
   import router from '@/router';
   import { useToast } from 'primevue/usetoast';
   import type { Author, Book, Category, Series, UserBook } from '@/features/library/shelf/types';
@@ -10,11 +9,9 @@
   import MainPageShell from '@/components/layout/MainPageShell.vue';
   import AddDialog from '@/components/AddDialog.vue';
   import BookFormFields from '@/features/library/catalog/BookFormFields.vue';
-  import BookUrlLookupPanel from '@/features/library/catalog/BookUrlLookupPanel.vue';
-  import OfficeIconButton from '@/components/OfficeIconButton.vue';
-  import ConfirmationDialog from '@/components/ConfirmationDialog.vue';
   import AddEditUserBookDialog from '@/features/library/shelf/AddEditUserBookDialog.vue';
-  import { ListBulletIcon } from '@heroicons/vue/24/outline';
+  import DeleteBookConfirm from '@/features/library/catalog/DeleteBookConfirm.vue';
+  import { usePageImageDrop } from '@/features/library/catalog/usePageImageDrop';
   import type { AxiosError } from 'axios';
   import { libraryKeys } from '@/features/library/_shared/queryKeys';
   import { useBookQuery, useCategoriesQuery } from '@/features/library/catalog/queries/useBooksQueries';
@@ -202,14 +199,25 @@
     addSeriesPrefillUrl.value = '';
   }
 
-  function openAddAuthorModal() {
+  /** „＋ Dodaj autora „Jan Kowalski”” z podpowiedzi: ostatni wyraz to nazwisko, reszta to imię. */
+  function openAddAuthorModal(text = '') {
     clearUrlSearchFlow();
+    const words = text.trim().split(/\s+/).filter(Boolean);
+    addAuthorPrefillLastName.value = words.length ? words[words.length - 1] : '';
+    addAuthorPrefillFirstName.value = words.slice(0, -1).join(' ');
     showAddModal.value = true;
   }
 
-  function openAddSeriesModal() {
+  function openAddSeriesModal(text = '') {
     clearUrlSearchFlow();
+    addSeriesPrefillTitle.value = text.trim();
     showAddSeriesModal.value = true;
+  }
+
+  const addCategoryPrefill = ref('');
+  function openAddCategoryModal(text = '') {
+    addCategoryPrefill.value = text.trim();
+    showAddCategoryModal.value = true;
   }
 
   async function processNextUrlSearchPending() {
@@ -346,8 +354,12 @@
         });
         btnShowBusy.value = false;
         savedBookId.value = savedBook.id;
-        savedBookTitle.value = savedBook.title;
-        showAddToShelfConfirmation.value = true;
+        if (addToShelfAfterSave.value) {
+          showUserbookDialog.value = true;
+        } else {
+          resetForm();
+          if (returnTo.value) leaveForm();
+        }
       } catch (reason) {
         const axiosError = reason as AxiosError;
         if (axiosError.response?.status === 409) {
@@ -473,10 +485,10 @@
         life: 3000,
       });
 
+      if (!selectedAuthors.value.some((a: Author) => a.id === newAuthor.id)) {
+        selectedAuthors.value = [...selectedAuthors.value, newAuthor];
+      }
       if (addAuthorFromUrlFlow.value) {
-        if (!selectedAuthors.value.some((a: Author) => a.id === newAuthor.id)) {
-          selectedAuthors.value = [...selectedAuthors.value, newAuthor];
-        }
         advanceUrlSearchQueue();
       } else {
         showAddModal.value = false;
@@ -520,8 +532,8 @@
         life: 3000,
       });
 
+      selectedSeries.value = newSeries;
       if (addSeriesFromUrlFlow.value) {
-        selectedSeries.value = newSeries;
         advanceUrlSearchQueue();
       } else {
         showAddSeriesModal.value = false;
@@ -541,22 +553,13 @@
   //--------------------------------------------------CATEGORY
   //
   const showAddCategoryModal = ref(false);
-  const showAddToShelfConfirmation = ref(false);
   const showUserbookDialog = ref(false);
   const savedBookId = ref(0);
-  const savedBookTitle = ref('');
-  const addToShelfMessage = computed(() => `Czy chcesz od razu dodać książkę <b>${savedBookTitle.value}</b> na półkę?`);
 
-  function cancelAddToShelf() {
-    showAddToShelfConfirmation.value = false;
-    resetForm();
-    if (returnTo.value) leaveForm();
-  }
-
-  function confirmAddToShelf() {
-    showAddToShelfConfirmation.value = false;
-    showUserbookDialog.value = true;
-  }
+  /** „Po zapisie dodaj na półkę” - ostatni wybór zapamiętany w przeglądarce. */
+  const ADD_TO_SHELF_KEY = 'bookFormAddToShelf';
+  const addToShelfAfterSave = ref(localStorage.getItem(ADD_TO_SHELF_KEY) !== 'false');
+  watch(addToShelfAfterSave, value => localStorage.setItem(ADD_TO_SHELF_KEY, String(value)));
 
   async function submitAddUserbook(newUserbook: UserBook) {
     showUserbookDialog.value = false;
@@ -604,6 +607,7 @@
           name: name,
         });
         queryClient.setQueryData<Category[]>(libraryKeys.categories.list(), old => [...(old ?? []), newCategory]);
+        selectedCategories.value = [...selectedCategories.value, newCategory];
         toast.add({
           severity: 'success',
           summary: 'Potwierdzenie',
@@ -625,11 +629,20 @@
   //
   //----------------------------------------------SEARCH---------------------------------------------
   //
-  const searchUrl = ref<string>('');
-  const btnSearchShowError = ref<boolean>(false);
-  const btnSearchShowBusy = ref<boolean>(false);
-  const btnSearchShowOk = ref<boolean>(false);
   const btnSearchDisabled = ref<boolean>(false);
+  /** Adres, z którego uzupełniono formularz (zwinięty pasek „Uzupełniono z …”); null = nie importowano. */
+  const importedFrom = ref<string | null>(null);
+  /** „Szukaj innej” - pole wyszukiwania z powrotem rozwinięte mimo uzupełnionego formularza. */
+  const searchExpanded = ref(false);
+  const showSearchPanel = computed(() => !isEdit.value && (!importedFrom.value || searchExpanded.value));
+  const importedFromHost = computed(() => {
+    if (!importedFrom.value) return '';
+    try {
+      return new URL(importedFrom.value).hostname.replace(/^www\./, '');
+    } catch {
+      return importedFrom.value;
+    }
+  });
 
   const NO_SHELF_HINTS: BookShelfHints = { editionType: null, ownershipStatus: null };
   /** Podpowiedzi z wyszukiwania zdaniem - wartości domyślne formularza półki po zapisaniu książki. */
@@ -637,20 +650,8 @@
   /** Adres aktualnie importowanej książki (spinner przy właściwym kandydacie / tomie). */
   const importingUrl = ref<string | null>(null);
 
-  async function findBook(ai: boolean = false) {
-    submittedSearch.value = true;
-    if (isSearchNotValid()) {
-      resetForm();
-      showError('Uzupełnij brakujące elementy');
-      btnSearchShowError.value = true;
-      setTimeout(() => (btnSearchShowError.value = false), 5000);
-    } else {
-      await importBookFromUrl(searchUrl.value, ai);
-    }
-  }
-
   /**
-   * Wspólna ścieżka importu po URL: pole „Import z URL”, kandydat z wyszukiwania zdaniem
+   * Wspólna ścieżka importu po URL: adres wklejony / upuszczony w polu wyszukiwania, kandydat z wyszukiwania zdaniem
    * i „Dodaj do biblioteki” przy tomie cyklu. Wypełnia formularz książki.
    */
   async function importBookFromUrl(url: string, ai: boolean = false, hints: BookShelfHints = NO_SHELF_HINTS) {
@@ -662,8 +663,6 @@
     try {
       const bookByUrl = await fetchBookFromUrl({ url, ai });
       if (bookByUrl == null) {
-        changeStatusSearchIcon(false, false, true);
-        setTimeout(() => changeStatusSearchIcon(false, false, false), 8000);
         toast.add({
           severity: 'info',
           summary: 'Informacja',
@@ -671,8 +670,8 @@
           life: 3500,
         });
       } else {
-        changeStatusSearchIcon(false, true, false);
-        setTimeout(() => changeStatusSearchIcon(false, false, false), 8000);
+        importedFrom.value = url;
+        searchExpanded.value = false;
         await applyBookFromSearch(bookByUrl);
       }
     } catch {
@@ -697,6 +696,15 @@
     shelfHints.value = NO_SHELF_HINTS;
     submitted.value = false;
     btnSaveDisabled.value = false;
+    importedFrom.value = null;
+    searchExpanded.value = false;
+  }
+
+  /** „Wyczyść”: formularz i pole wyszukiwania (z odpowiedzią) od nowa. */
+  function clearAll() {
+    resetForm();
+    searchText.value = '';
+    textSearchResponse.value = null;
   }
 
   //
@@ -716,10 +724,40 @@
     void searchBookByText(text);
   }
 
-  /** Wybrany kandydat albo tom cyklu: ten sam import po URL co w panelu „Import z URL”. */
+  /** Wybrany kandydat albo tom cyklu: ten sam import po URL co adres wklejony w polu wyszukiwania. */
   function importFromTextSearch(url: string) {
     void importBookFromUrl(url, false, { ...textSearchShelfHints.value });
   }
+
+  /** Adres wklejony / upuszczony w polu wyszukiwania; `ai` = odczyt strony przez model AI. */
+  function importFromLink(url: string, ai = false) {
+    searchText.value = url;
+    textSearchResponse.value = null;
+    void importBookFromUrl(url, ai);
+  }
+
+  //
+  // UPUSZCZANIE / WKLEJANIE NA CAŁĄ STRONĘ (tylko nowa książka)
+  //
+  const { active: pageDropActive } = usePageImageDrop({
+    enabled: () => !isEdit.value && !btnSearchDisabled.value && !textSearchLoading.value,
+    onImage: file => {
+      searchExpanded.value = true;
+      void searchBookByImage(file);
+    },
+    onLink: url => {
+      searchExpanded.value = true;
+      importFromLink(url);
+    },
+    onImageAddressOnly: () =>
+      toast.add({
+        severity: 'info',
+        summary: 'Tylko adres obrazka',
+        detail:
+          'Przeglądarka przekazała adres obrazka, a nie sam obraz. Kliknij okładkę prawym przyciskiem, wybierz „Kopiuj grafikę” i wklej ją tutaj (Ctrl+V).',
+        life: 8000,
+      }),
+  });
 
   /** Słowniki muszą być wczytane przed importem - inaczej istniejący autor / cykl trafi do okna „Dodaj”. */
   function whenDictionariesLoaded(): Promise<void> {
@@ -776,17 +814,22 @@
     }
   );
 
-  function changeStatusSearchIcon(busy: boolean, saved: boolean, error: boolean) {
-    btnSearchShowBusy.value = busy;
-    btnSearchShowError.value = error;
-    btnSearchShowOk.value = saved;
+  //
+  // NAGŁÓWEK / USUWANIE
+  //
+  /** Telefon „←”: wstecz w historii, gdy formularz otwarto z innej strony aplikacji; inaczej jak „Anuluj”. */
+  function goBack() {
+    if (window.history.state?.back) router.back();
+    else leaveForm();
   }
+
+  const deleteConfirm = ref<InstanceType<typeof DeleteBookConfirm> | null>(null);
+  const onBookDeleted = () => void router.push({ name: 'Books' });
 
   //
   //------------------------------------------------ERROR----------------------------------------------------------
   //
   const submitted = ref(false);
-  const submittedSearch = ref(false);
 
   const showError = (msg: string) => {
     toast.add({
@@ -796,14 +839,8 @@
       life: 3000,
     });
   };
-  const isSearchNotValid = () => {
-    return showErrorUrl();
-  };
   const isNotValid = () => {
     return showErrorTitle() || showErrorAuthor() || showErrorCategory() || showErrorCover();
-  };
-  const showErrorUrl = () => {
-    return submittedSearch.value && searchUrl.value.length === 0;
   };
   const showErrorTitle = () => {
     return submitted.value && book.value.title.length === 0;
@@ -832,7 +869,7 @@
   />
   <AddDialog
     v-model:visible="showAddSeriesModal"
-    msg="Dodaj serię"
+    msg="Dodaj cykl"
     label1="Tytuł:"
     label2="URL:"
     :value1="addSeriesPrefillTitle"
@@ -844,15 +881,9 @@
     v-model:visible="showAddCategoryModal"
     msg="Dodaj kategorię"
     label1="Nazwa:"
+    :value1="addCategoryPrefill"
     @save="saveCategory"
     @cancel="showAddCategoryModal = false"
-  />
-  <ConfirmationDialog
-    v-model:visible="showAddToShelfConfirmation"
-    :msg="addToShelfMessage"
-    label="Dodaj na półkę"
-    @save="confirmAddToShelf"
-    @cancel="cancelAddToShelf"
   />
   <AddEditUserBookDialog
     v-model:visible="showUserbookDialog"
@@ -862,106 +893,180 @@
     @save="submitAddUserbook"
     @cancel="onUserbookCancel"
   />
+  <DeleteBookConfirm ref="deleteConfirm" @deleted="onBookDeleted" />
+
+  <!-- Przeciąganie zdjęcia okładki / linku nad stroną (nowa książka) -->
+  <div
+    v-if="pageDropActive"
+    class="fixed inset-0 z-1200 flex items-center justify-center bg-surface-0/85 p-6 backdrop-blur-sm dark:bg-surface-950/85"
+    aria-hidden="true"
+  >
+    <div
+      class="pointer-events-none flex max-w-md flex-col items-center gap-3 rounded-2xl border-2 border-dashed border-primary px-10 py-12 text-center"
+    >
+      <i class="pi pi-image text-4xl text-primary" />
+      <p class="text-lg font-semibold text-surface-900 dark:text-surface-0">Upuść zdjęcie okładki albo link</p>
+      <p class="text-sm text-surface-600 dark:text-surface-400">
+        Ze zdjęcia znajdę książkę, z linku do jej strony od razu uzupełnię formularz.
+      </p>
+    </div>
+  </div>
 
   <MainPageShell>
     <template #top>
       <TheMenuLibrary />
+      <!-- Telefon: własny nagłówek zamiast paska modułu (meta `mobileFormPage`) -->
+      <header
+        class="flex h-14 items-center gap-1 border-b border-surface-200 bg-surface-0 px-2 md:hidden dark:border-surface-800 dark:bg-surface-900"
+      >
+        <Button
+          icon="pi pi-arrow-left"
+          text
+          rounded
+          severity="secondary"
+          class="h-11 w-11"
+          aria-label="Wstecz"
+          @click="goBack"
+        />
+        <h1 class="min-w-0 flex-1 truncate text-[17px] font-semibold text-surface-900 dark:text-surface-0">
+          {{ isEdit ? 'Edytuj książkę' : 'Nowa książka' }}
+        </h1>
+        <i v-if="loadingBook" class="pi pi-spin pi-spinner mr-3 text-surface-500" aria-label="Wczytywanie" />
+      </header>
     </template>
 
-    <div class="min-h-0 w-full bg-surface-100 px-4 py-6 dark:bg-surface-950 sm:py-8">
-      <form class="mx-auto max-w-6xl" @submit.stop.prevent="saveBook">
-        <div
-          class="rounded-xl border border-surface-200 bg-surface-0 p-6 shadow-xs dark:border-surface-700 dark:bg-surface-800 dark:shadow-none sm:p-8"
-        >
-          <div class="mb-8 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-            <h1
-              class="min-w-0 flex-1 text-left text-2xl font-medium tracking-tight text-surface-900 dark:text-surface-0 sm:text-3xl"
-            >
-              {{ isEdit ? `Edycja książki: ${book?.title}` : 'Nowa książka' }}
+    <form class="flex min-h-full flex-col" novalidate @submit.stop.prevent="saveBook">
+      <div class="mx-auto flex w-full max-w-280 flex-1 flex-col gap-5 px-4 pb-6 pt-4 md:px-8 md:pt-6">
+        <!-- Komputer: nagłówek -->
+        <div class="hidden flex-col gap-1 md:flex">
+          <button
+            type="button"
+            class="self-start text-sm font-semibold text-primary hover:underline"
+            @click="leaveForm"
+          >
+            <i class="pi pi-arrow-left mr-1 text-xs" aria-hidden="true" />{{ returnTo ? 'Wróć' : 'Książki' }}
+          </button>
+          <div class="flex items-center gap-3">
+            <h1 class="text-[1.75rem] font-bold text-surface-900 dark:text-surface-0">
+              {{ isEdit ? 'Edytuj książkę' : 'Nowa książka' }}
             </h1>
-            <div class="flex shrink-0 items-center gap-2 sm:justify-end">
-              <OfficeIconButton
-                title="Powrót do listy książek"
-                class="text-orange-500"
-                @click="() => $router.push({ name: 'Books' })"
-              >
-                <template #icon>
-                  <ListBulletIcon aria-hidden="true" />
-                </template>
-              </OfficeIconButton>
-              <ProgressSpinner v-if="loadingBook" class="h-8 w-8 [&>svg]:h-8 [&>svg]:w-8" stroke-width="5" />
-            </div>
-          </div>
-
-          <BookTextSearchPanel
-            v-if="!isEdit"
-            v-model:text="searchText"
-            :response="textSearchResponse"
-            :loading="textSearchLoading"
-            :import-loading="searchBookLoading"
-            :importing-url="importingUrl"
-            :image="imageSearch"
-            @search="findBookByText"
-            @search-image="searchBookByImage"
-            @import-url="importFromTextSearch"
-            @open-book="openBookInLibrary"
-          />
-
-          <BookUrlLookupPanel
-            v-if="!isEdit"
-            v-model:search-url="searchUrl"
-            :show-error-url="showErrorUrl()"
-            :loading="searchBookLoading"
-            :btn-disabled="btnSearchDisabled"
-            @search="findBook()"
-            @search-ai="findBook(true)"
-          />
-
-          <BookFormFields
-            v-model:book="book"
-            v-model:selected-authors="selectedAuthors"
-            v-model:selected-series="selectedSeries"
-            v-model:selected-categories="selectedCategories"
-            :filtered-authors="filteredAuthors"
-            :filtered-series="filteredSeries"
-            :filtered-categories="filteredCategories"
-            :show-error-title="showErrorTitle()"
-            :show-error-author="showErrorAuthor()"
-            :show-error-category="showErrorCategory()"
-            :show-error-cover="showErrorCover()"
-            :loading-authors="loadingAuthors"
-            :loading-series="loadingSeries"
-            :loading-categories="loadingCategories"
-            @search-author="searchAuthor"
-            @search-series="searchSeries"
-            @search-category="searchCategory"
-            @add-author="openAddAuthorModal"
-            @add-series="openAddSeriesModal"
-            @add-category="showAddCategoryModal = true"
-          />
-
-          <div class="mt-8 flex flex-row justify-end gap-2">
-            <OfficeButton
-              v-if="returnTo"
-              text="Wróć"
-              type="button"
-              btn-type="office-regular"
-              title="Zamknij bez zapisywania i wróć na poprzednią stronę"
-              @click="leaveForm"
-            />
-            <OfficeButton v-if="!isEdit" text="Reset" type="button" btn-type="office-regular" @click="resetForm()" />
-            <OfficeButton
-              text="zapisz"
-              btn-type="office-save"
-              type="submit"
-              :loading="btnShowBusy"
-              :btn-disabled="isSaveBtnDisabled"
-            />
+            <ProgressSpinner v-if="loadingBook" class="m-0 h-6 w-6" stroke-width="6" />
           </div>
         </div>
-      </form>
-    </div>
+
+        <!-- Uzupełnianie automatyczne (nowa książka) -->
+        <BookTextSearchPanel
+          v-if="showSearchPanel"
+          v-model:text="searchText"
+          class="mb-0!"
+          url-import
+          placeholder="Adres strony książki, tytuł i autor albo zdanie…"
+          :response="textSearchResponse"
+          :loading="textSearchLoading"
+          :import-loading="searchBookLoading"
+          :importing-url="importingUrl"
+          :image="imageSearch"
+          @search="findBookByText"
+          @search-image="searchBookByImage"
+          @import-url="importFromTextSearch"
+          @import-link="importFromLink"
+          @open-book="openBookInLibrary"
+        />
+        <section
+          v-else-if="!isEdit && importedFrom"
+          aria-label="Uzupełniono automatycznie"
+          class="flex items-center gap-3 rounded-xl border border-green-600/30 bg-green-50 py-2 pl-3 pr-2 dark:border-green-400/25 dark:bg-green-950/40"
+        >
+          <i class="pi pi-check-circle text-lg text-green-700 dark:text-green-400" aria-hidden="true" />
+          <span class="flex min-w-0 flex-1 flex-col">
+            <span class="text-sm font-semibold text-green-900 md:text-[15px] dark:text-green-100">
+              Uzupełniono z {{ importedFromHost }}<span class="hidden md:inline"> – sprawdź pola i zapisz</span>
+            </span>
+            <a
+              :href="importedFrom"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="hidden truncate text-xs text-green-800 hover:underline md:block dark:text-green-300"
+            >
+              {{ importedFrom }}
+            </a>
+          </span>
+          <Button
+            :label="'Szukaj innej'"
+            size="small"
+            text
+            class="shrink-0 text-green-800! dark:text-green-200!"
+            @click="searchExpanded = true"
+          />
+        </section>
+
+        <BookFormFields
+          v-model:book="book"
+          v-model:selected-authors="selectedAuthors"
+          v-model:selected-series="selectedSeries"
+          v-model:selected-categories="selectedCategories"
+          :filtered-authors="filteredAuthors"
+          :filtered-series="filteredSeries"
+          :filtered-categories="filteredCategories"
+          :show-error-title="showErrorTitle()"
+          :show-error-author="showErrorAuthor()"
+          :show-error-category="showErrorCategory()"
+          :show-error-cover="showErrorCover()"
+          :loading-authors="loadingAuthors"
+          :loading-series="loadingSeries"
+          :loading-categories="loadingCategories"
+          @search-author="searchAuthor"
+          @search-series="searchSeries"
+          @search-category="searchCategory"
+          @add-author="openAddAuthorModal"
+          @add-series="openAddSeriesModal"
+          @add-category="openAddCategoryModal"
+        />
+      </div>
+
+      <!-- Pasek zapisu przyklejony do dołu -->
+      <div
+        class="sticky bottom-0 z-10 border-t border-surface-200 bg-surface-0 dark:border-surface-800 dark:bg-surface-900"
+      >
+        <div
+          class="mx-auto flex w-full max-w-280 flex-wrap items-center gap-x-2 gap-y-2.5 px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 md:px-8 md:pb-3"
+        >
+          <label
+            v-if="!isEdit"
+            class="flex w-full cursor-pointer items-center gap-2.5 text-sm text-surface-800 md:w-auto dark:text-surface-100"
+          >
+            <Checkbox v-model="addToShelfAfterSave" binary input-id="book-add-to-shelf" />
+            Po zapisie dodaj na półkę
+          </label>
+          <Button
+            v-else-if="book.id"
+            label="Usuń z katalogu"
+            icon="pi pi-trash"
+            text
+            severity="danger"
+            class="max-md:px-2"
+            @click="deleteConfirm?.ask(book)"
+          />
+          <span class="hidden flex-1 md:block" />
+          <Button label="Anuluj" text severity="secondary" class="hidden md:inline-flex" @click="leaveForm" />
+          <Button
+            v-if="!isEdit"
+            label="Wyczyść"
+            outlined
+            severity="secondary"
+            class="hidden md:inline-flex"
+            @click="clearAll"
+          />
+          <Button
+            type="submit"
+            :label="isEdit ? 'Zapisz zmiany' : 'Zapisz książkę'"
+            icon="pi pi-check"
+            :loading="btnShowBusy"
+            :disabled="isSaveBtnDisabled"
+            class="h-12 flex-1 md:h-auto md:flex-none"
+          />
+        </div>
+      </div>
+    </form>
   </MainPageShell>
 </template>
-
-<style scoped></style>

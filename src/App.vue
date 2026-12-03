@@ -12,6 +12,8 @@
   // a na dole stała nawigacja - `main` dostaje miejsce na nią (wysokość 4.5rem + bezpieczny obszar iOS).
   const route = useRoute();
   const mobileModuleBar = computed(() => route.meta.mobileModuleBar === true);
+  // Formularz (meta `mobileFormPage`) nie ma dolnej nawigacji - bez miejsca na nią.
+  const mobileBottomNav = computed(() => mobileModuleBar.value && route.meta.mobileFormPage !== true);
 
   // Singleton — patrz komentarz w useNotificationsWatcher. Nie wołać nigdzie indziej.
   useNotificationsWatcher();
@@ -25,7 +27,7 @@
     </div>
     <main
       class="flex min-h-0 w-full min-w-0 flex-1 flex-col"
-      :class="{ 'pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-0': mobileModuleBar }"
+      :class="{ 'pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-0': mobileBottomNav }"
     >
       <router-view />
     </main>
