@@ -30,7 +30,6 @@ export const libraryKeys = {
     detail: (id: number) => [...libraryKeys.books.all(), 'detail', id] as const,
     byAuthor: (authorId: number) => [...libraryKeys.books.all(), 'author', authorId] as const,
     bySeries: (seriesId: number) => [...libraryKeys.books.all(), 'series', seriesId] as const,
-    newBySeries: (seriesId: number, url: string) => [...libraryKeys.books.all(), 'series-new', seriesId, url] as const,
     fromUrl: (url: string, ai: boolean) => [...libraryKeys.books.all(), 'from-url', url, ai] as const,
     audiobookAvailability: (bookId: number) => [...libraryKeys.books.all(), 'audiobook-availability', bookId] as const,
   },
@@ -51,6 +50,7 @@ export const libraryKeys = {
     all: () => [...libraryKeys.all, 'series'] as const,
     list: () => [...libraryKeys.series.all(), 'list'] as const,
     detail: (id: number) => [...libraryKeys.series.all(), 'detail', id] as const,
+    newVolumes: (id: number) => [...libraryKeys.series.all(), 'new-volumes', id] as const,
   },
 
   bookstores: {

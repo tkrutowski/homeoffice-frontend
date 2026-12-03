@@ -2,11 +2,10 @@ import type { Book } from '@/features/library/catalog/types';
 import type { Series } from '@/features/library/series/types';
 import { ReadingStatus } from '@/features/library/shelf/types';
 
-/** Stan tomu na liście cyklu: z `Book.shelfStatus` albo kandydat spoza biblioteki (id 0, ze sprawdzenia nowych). */
+/** Stan tomu na liście cyklu: z `Book.shelfStatus` albo nowy tom ze źródła (`SeriesNewVolume`). */
 export type VolumeState = 'read' | 'reading' | 'onShelf' | 'catalog' | 'new';
 
 export function volumeState(book: Book): VolumeState {
-  if (!book.id) return 'new';
   if (book.shelfStatus === ReadingStatus.READ) return 'read';
   if (book.shelfStatus === ReadingStatus.READ_NOW) return 'reading';
   if (book.shelfStatus === ReadingStatus.NOT_READ) return 'onShelf';
@@ -37,28 +36,8 @@ export const VOLUME_STATE_SEGMENT: Record<VolumeState, string> = {
   new: 'border border-dashed border-surface-400 dark:border-surface-500',
 };
 
-const compareNo = (a: string, b: string) => (a ?? '').localeCompare(b ?? '', 'pl', { numeric: true });
-
-/** Numer tomu to tekst („1.5”, „10”) - sortujemy naturalnie, bez parsowania. */
-export function sortVolumes(books: Book[]): Book[] {
-  return [...books].sort(
-    (a, b) => compareNo(a.bookInSeriesNo, b.bookInSeriesNo) || a.title.localeCompare(b.title, 'pl')
-  );
-}
-
-const normalizeTitle = (title: string) =>
-  (title ?? '')
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
-    .trim();
-
-/** Ten sam tom: ten sam tytuł albo (gdy oba mają numer) ten sam numer tomu. */
-export function isSameVolume(a: Book, b: Book): boolean {
-  if (normalizeTitle(a.title) === normalizeTitle(b.title)) return true;
-  const noA = (a.bookInSeriesNo ?? '').trim();
-  const noB = (b.bookInSeriesNo ?? '').trim();
-  return !!noA && noA === noB;
-}
+/** Numer tomu to tekst („1.5”, „10”) - porównanie naturalne, bez parsowania. */
+export const compareVolumeNo = (a: string, b: string) => (a ?? '').localeCompare(b ?? '', 'pl', { numeric: true });
 
 export interface SeriesSourceLink {
   url: string;

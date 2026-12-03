@@ -16,6 +16,8 @@ export function useCreateBookMutation() {
     mutationFn: (book: Book) => createBook(book),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: libraryKeys.books.all() });
+      // Backend zdejmuje tom z „nowych” w cyklu (i znacznik cyklu), gdy książka trafia do katalogu.
+      void queryClient.invalidateQueries({ queryKey: libraryKeys.series.all() });
     },
   });
 }
@@ -27,6 +29,7 @@ export function useUpdateBookMutation() {
     onSuccess: book => {
       void queryClient.invalidateQueries({ queryKey: libraryKeys.books.all() });
       void queryClient.invalidateQueries({ queryKey: libraryKeys.books.detail(book.id) });
+      void queryClient.invalidateQueries({ queryKey: libraryKeys.series.all() });
     },
   });
 }

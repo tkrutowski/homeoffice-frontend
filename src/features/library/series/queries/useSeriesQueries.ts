@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/vue-query';
 import { computed, toValue, type MaybeRefOrGetter } from 'vue';
-import { fetchSeries, fetchSeriesList } from '@/features/library/series/api/seriesApi';
+import { fetchSeries, fetchSeriesList, fetchSeriesNewVolumes } from '@/features/library/series/api/seriesApi';
 import { libraryKeys } from '@/features/library/_shared/queryKeys';
 import type { Series } from '@/features/library/series/types';
 import { bindQueryArgs } from '@/config/bindQueryArgs';
@@ -22,6 +22,19 @@ export function useSeriesQuery(seriesId: MaybeRefOrGetter<number>, enabled: Mayb
     queryKey,
     queryFn: ({ queryKey }) => fetchSeries(...argsFor(queryKey)),
     enabled: computed(() => toValue(enabled) && toValue(seriesId) > 0),
+  });
+}
+
+/** Zapamiętane tomy cyklu spoza katalogu (wynik ostatnich sprawdzeń źródeł). */
+export function useSeriesNewVolumesQuery(seriesId: MaybeRefOrGetter<number>) {
+  const { queryKey, argsFor } = bindQueryArgs(
+    () => libraryKeys.series.newVolumes(toValue(seriesId)),
+    () => [toValue(seriesId)] as const
+  );
+  return useQuery({
+    queryKey,
+    queryFn: ({ queryKey }) => fetchSeriesNewVolumes(...argsFor(queryKey)),
+    enabled: computed(() => toValue(seriesId) > 0),
   });
 }
 

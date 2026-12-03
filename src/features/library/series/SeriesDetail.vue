@@ -1,6 +1,8 @@
 <script setup lang="ts">
   import { computed, ref } from 'vue';
   import type { MenuItem } from 'primevue/menuitem';
+  import { useToast } from 'primevue/usetoast';
+  import { useCheckSeriesNewVolumesMutation } from '@/features/library/series/queries/useSeriesMutations';
   import type { Series } from '@/features/library/series/types';
   import SeriesAssistant from '@/features/library/series/SeriesAssistant.vue';
   import SeriesVolumes from '@/features/library/series/SeriesVolumes.vue';
@@ -23,19 +25,46 @@
   const links = computed(() => seriesLinks(props.series));
   const checkableLinks = computed(() => links.value.filter(link => link.checkable));
 
-  const volumesRef = ref<InstanceType<typeof SeriesVolumes> | null>(null);
-  const checking = computed(() => !!volumesRef.value?.checking);
+  const toast = useToast();
+  const { mutate: checkSeries, isPending: checking } = useCheckSeriesNewVolumesMutation();
+
+  /** `url` = jedno źródło; brak = wszystkie obsługiwane źródła cyklu (wyniki się sumują). */
+  function runCheck(url?: string) {
+    checkSeries(
+      { seriesId: props.series.id, url },
+      {
+        onSuccess: volumes =>
+          toast.add({
+            severity: volumes.length ? 'success' : 'info',
+            summary: 'Sprawdzono cykl',
+            detail: volumes.length
+              ? `Tomy spoza biblioteki: ${volumes.length}.`
+              : 'Wszystkie tomy ze źródła są już w katalogu.',
+            life: 4000,
+          }),
+        onError: error =>
+          toast.add({
+            severity: 'error',
+            summary: 'Błąd',
+            detail: UtilsService.getApiErrorMessage(error, 'Nie udało się sprawdzić nowych tomów.'),
+            life: 5000,
+          }),
+      }
+    );
+  }
 
   const sourceMenu = ref();
-  const sourceMenuItems = computed<MenuItem[]>(() =>
-    checkableLinks.value.map(link => ({
+  const sourceMenuItems = computed<MenuItem[]>(() => [
+    { label: 'Wszystkie źródła', icon: 'pi pi-refresh', command: () => runCheck() },
+    { separator: true },
+    ...checkableLinks.value.map(link => ({
       label: link.host,
       icon: 'pi pi-search',
-      command: () => void volumesRef.value?.checkNew(link.url),
-    }))
-  );
+      command: () => runCheck(link.url),
+    })),
+  ]);
   function checkNew(event: Event) {
-    if (checkableLinks.value.length === 1) void volumesRef.value?.checkNew(checkableLinks.value[0].url);
+    if (checkableLinks.value.length === 1) runCheck();
     else sourceMenu.value?.toggle(event);
   }
   const checkTitle = computed(() =>
@@ -165,6 +194,6 @@
     </p>
 
     <SeriesAssistant :series="series" />
-    <SeriesVolumes ref="volumesRef" :series="series" />
+    <SeriesVolumes :series="series" />
   </div>
 </template>

@@ -7,7 +7,6 @@ import {
   fetchBooksInSeries,
   fetchBooksPage,
   fetchCategories,
-  fetchNewBooksInSeries,
 } from '@/features/library/catalog/api/booksApi';
 import { libraryKeys, type BookPageParams } from '@/features/library/_shared/queryKeys';
 import type { AudiobookAvailabilityResponse } from '@/features/library/shelf/types';
@@ -91,22 +90,6 @@ export function useBooksInSeriesQuery(seriesId: MaybeRefOrGetter<number>, enable
     queryKey,
     queryFn: ({ queryKey }) => fetchBooksInSeries(...argsFor(queryKey)),
     enabled: computed(() => toValue(enabled) && toValue(seriesId) > 0),
-  });
-}
-
-export function useNewBooksInSeriesQuery(
-  seriesId: MaybeRefOrGetter<number>,
-  url: MaybeRefOrGetter<string>,
-  enabled: MaybeRefOrGetter<boolean> = true
-) {
-  const { queryKey, argsFor } = bindQueryArgs(
-    () => libraryKeys.books.newBySeries(toValue(seriesId), toValue(url)),
-    () => [toValue(seriesId), toValue(url)] as const
-  );
-  return useQuery({
-    queryKey,
-    queryFn: ({ queryKey }) => fetchNewBooksInSeries(...argsFor(queryKey)),
-    enabled: computed(() => toValue(enabled) && toValue(seriesId) > 0 && toValue(url).length > 0),
   });
 }
 

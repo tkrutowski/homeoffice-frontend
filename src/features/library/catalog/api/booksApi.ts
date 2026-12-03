@@ -89,8 +89,3 @@ export async function fetchBooksInSeries(seriesId: number): Promise<Book[]> {
   const response = await httpCommon.get(`/v1/library/book/series/${seriesId}`);
   return response.data ?? [];
 }
-
-export async function fetchNewBooksInSeries(seriesId: number, url: string): Promise<Book[]> {
-  const response = await httpCommon.get(`/v1/library/book/series/new/${seriesId}?url=${url}`);
-  return response.data ?? [];
-}
