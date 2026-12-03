@@ -339,6 +339,11 @@
         ? 'Nie udało się odczytać tytułu ze zdjęcia. Spróbuj zrobić zdjęcie bliżej i bez odblasków albo wpisz tytuł.'
         : 'Nic nie znaleziono dla odczytanego tytułu. Popraw tytuł lub autora i wyszukaj tekstem.';
     }
+    // Sam autor (bez tytułu): backend szuka jego książek (`searchBooksByAuthor`).
+    const author = props.response?.query.author;
+    if (noTitle && author) {
+      return `Nie znalazłem książek autora ${author}. Sprawdź pisownię nazwiska albo podaj tytuł.`;
+    }
     return noTitle
       ? 'Nie rozpoznałem tytułu książki. Podaj go wyraźniej, np. »znajdź mi książkę Rodzinny interes autora Chmielarz«.'
       : 'Nic nie znaleziono. Popraw tytuł lub autora i spróbuj ponownie.';

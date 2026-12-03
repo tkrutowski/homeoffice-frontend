@@ -57,6 +57,14 @@
     void search(sentence);
   }
 
+  /** Gotowe zdanie w polu, bez wysyłania (np. „znajdź książki autora …”) - każde pytanie kosztuje model AI. */
+  function openWithDraft(sentence: string) {
+    UtilsService.primeSoftKeyboard();
+    autostart.value = 'focus';
+    text.value = sentence;
+    visible.value = true;
+  }
+
   /** Zdjęcie wybrane już na tablicy - okno pokazuje postęp i wynik. */
   function openWithImage(file: File) {
     autostart.value = null;
@@ -117,7 +125,7 @@
     navigation.openBook(bookId);
   }
 
-  defineExpose({ open, openWithText, openWithImage });
+  defineExpose({ open, openWithText, openWithDraft, openWithImage });
 </script>
 
 <template>

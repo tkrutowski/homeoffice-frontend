@@ -12,14 +12,6 @@ export type BookPageParams = {
   series?: string | null;
 };
 
-export type AuthorPageParams = {
-  page: number;
-  size: number;
-  sort: string;
-  direction: 'ASC' | 'DESC';
-  globalFilter?: string | null;
-};
-
 export const libraryKeys = {
   all: ['library'] as const,
 
@@ -42,8 +34,6 @@ export const libraryKeys = {
   authors: {
     all: () => [...libraryKeys.all, 'authors'] as const,
     list: () => [...libraryKeys.authors.all(), 'list'] as const,
-    page: (params: AuthorPageParams) => [...libraryKeys.authors.all(), 'page', params] as const,
-    statistics: () => [...libraryKeys.authors.all(), 'statistics'] as const,
   },
 
   series: {

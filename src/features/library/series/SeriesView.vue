@@ -11,6 +11,7 @@
   import { sortedSeries, useSeriesListQuery, useSeriesQuery } from '@/features/library/series/queries/useSeriesQueries';
   import {
     useCreateSeriesMutation,
+    useCheckSeriesNewVolumesMutation,
     useDeleteSeriesMutation,
     useUpdateSeriesMutation,
   } from '@/features/library/series/queries/useSeriesMutations';
@@ -86,7 +87,7 @@
     { immediate: true }
   );
 
-  async function submitSeries(series: Series) {
+  async function submitSeries(series: Series, checkAfterSave: boolean) {
     showSeriesDialog.value = false;
     try {
       if (isEditMode.value) {
@@ -105,7 +106,10 @@
           detail: `Dodano cykl: ${series.title}`,
           life: 3000,
         });
-        if (created?.id) void router.push({ name: 'SeriesDetail', params: { id: created.id } });
+        if (created?.id) {
+          void router.push({ name: 'SeriesDetail', params: { id: created.id } });
+          if (checkAfterSave) checkNewVolumes(created.id);
+        }
       }
     } catch (error) {
       toast.add({
@@ -120,6 +124,24 @@
     }
   }
 
+  /** Nowy cykl z obsługiwanym źródłem: od razu tomy ze źródła (postęp i „nowe”). */
+  const { mutate: checkSeries } = useCheckSeriesNewVolumesMutation();
+  function checkNewVolumes(seriesId: number) {
+    toast.add({ severity: 'info', summary: 'Sprawdzam tomy', detail: 'Czytam strony cyklu w źródłach…', life: 3000 });
+    checkSeries(
+      { seriesId },
+      {
+        onError: error =>
+          toast.add({
+            severity: 'error',
+            summary: 'Błąd',
+            detail: UtilsService.getApiErrorMessage(error, 'Nie udało się sprawdzić tomów w źródłach.'),
+            life: 5000,
+          }),
+      }
+    );
+  }
+
   //
   // USUWANIE
   //
@@ -130,6 +152,10 @@
       if (!value) seriesToDelete.value = null;
     },
   });
+  function askDelete(series: Series) {
+    showSeriesDialog.value = false;
+    seriesToDelete.value = series;
+  }
   async function confirmDelete() {
     const series = seriesToDelete.value;
     if (!series) return;
@@ -159,8 +185,11 @@
     v-model:visible="showSeriesDialog"
     :id-series="editingId"
     :is-edit="isEditMode"
+    offer-check
+    deletable
     @save="submitSeries"
     @cancel="showSeriesDialog = false"
+    @delete="askDelete"
   />
   <Dialog
     v-model:visible="showDeleteDialog"

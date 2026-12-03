@@ -148,6 +148,13 @@ const routes = [
     meta: { mobileModuleBar: true },
   },
   {
+    path: '/library/authors/:id',
+    name: 'AuthorDetail',
+    component: AuthorsView,
+    props: true,
+    meta: { mobileModuleBar: true, mobileFormPage: true },
+  },
+  {
     path: '/library/book/:isEdit/:bookId',
     name: 'Book',
     component: BookView,

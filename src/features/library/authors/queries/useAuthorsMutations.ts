@@ -19,6 +19,8 @@ export function useUpdateAuthorMutation() {
     mutationFn: (author: Author) => updateAuthor(author),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: libraryKeys.authors.all() });
+      // Imię / nazwisko autora widać w książkach (lista, karta książki).
+      void queryClient.invalidateQueries({ queryKey: libraryKeys.books.all() });
     },
   });
 }

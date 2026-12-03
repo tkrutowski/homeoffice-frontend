@@ -72,3 +72,46 @@ export function isSeriesInProgress(series: Series): boolean {
   const total = series.bookCount ?? 0;
   return (series.readNowCount ?? 0) > 0 || (read > 0 && read < total);
 }
+
+export interface SeriesSourceInfo {
+  /** Host bez `www.`, np. lubimyczytac.pl; pusty, gdy to nie jest adres strony. */
+  host: string;
+  /** Poprawny adres http(s). */
+  valid: boolean;
+  /** Serwis, z którego backend czyta tomy (lubimyczytac / legimi / upolujebooka). */
+  supported: boolean;
+  /** Pytania asystenta AI o cykl działają tylko z lubimyczytac.pl (`/cykl/`, `/seria/`). */
+  assistant: boolean;
+  /** Adres wygląda na stronę książki, a nie cyklu - sprawdzanie tomów nic nie znajdzie. */
+  bookPage: boolean;
+}
+
+/**
+ * Rozpoznanie adresu źródła w oknie cyklu. Strony cykli: lubimyczytac `/cykl/…` i `/seria/…`,
+ * upolujebooka `/cykl,…`, legimi - strona serii (książki to `/ebook-…` / `/audiobook-…`).
+ * Ostrzegamy tylko przy znanych wzorcach stron książek, żeby nie odrzucać poprawnych adresów.
+ */
+export function describeSeriesSource(url: string): SeriesSourceInfo {
+  const trimmed = url.trim();
+  let parsed: URL | null = null;
+  try {
+    parsed = /^https?:\/\//i.test(trimmed) ? new URL(trimmed) : null;
+  } catch {
+    parsed = null;
+  }
+  if (!parsed) return { host: '', valid: false, supported: false, assistant: false, bookPage: false };
+  const host = parsed.hostname.replace(/^www\./, '').toLowerCase();
+  const path = parsed.pathname.toLowerCase();
+  const supported = CHECKABLE_HOSTS.some(known => host.endsWith(known));
+  let bookPage = false;
+  if (host.endsWith('lubimyczytac.pl')) bookPage = path.startsWith('/ksiazka/') || path.startsWith('/audiobook/');
+  else if (host.endsWith('legimi.pl')) bookPage = /^\/(ebook|audiobook)/.test(path);
+  else if (host.endsWith('upolujebooka.pl')) bookPage = /^\/(ebook|audiobook|ksiazka)[,/]/.test(path);
+  const assistant = host.endsWith('lubimyczytac.pl') && /^\/(cykl|seria)\//.test(path);
+  return { host, valid: true, supported, assistant, bookPage };
+}
+
+/** Adresy z formularza → `Series.url` (`;;`, bez pustych i powtórzeń). */
+export function joinSeriesUrls(urls: string[]): string {
+  return [...new Set(urls.map(url => url.trim()).filter(Boolean))].join(';;');
+}

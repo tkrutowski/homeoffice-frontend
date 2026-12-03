@@ -8,6 +8,7 @@
   import TheMenuLibrary from '@/features/library/_shared/TheMenuLibrary.vue';
   import MainPageShell from '@/components/layout/MainPageShell.vue';
   import AddDialog from '@/components/AddDialog.vue';
+  import AddEditSeriesDialog from '@/features/library/series/AddEditSeriesDialog.vue';
   import BookFormFields from '@/features/library/catalog/BookFormFields.vue';
   import AddEditUserBookDialog from '@/features/library/shelf/AddEditUserBookDialog.vue';
   import DeleteBookConfirm from '@/features/library/catalog/DeleteBookConfirm.vue';
@@ -508,27 +509,17 @@
   //--------------------------------------------------SERIES
   //
 
-  async function saveSeries(title: string, url: string) {
-    if (title.length === 0 || url.length === 0) {
-      showError('Uzupełnij brakujące elementy');
-      return;
-    }
-
+  /** Z okna cyklu (`AddEditSeriesDialog`): nazwa wymagana, adresy opcjonalne. */
+  async function saveSeries(seriesToAdd: Series) {
+    const title = seriesToAdd.title;
     try {
-      const newSeries = await createSeriesMutation.mutateAsync({
-        id: 0,
-        title: title,
-        description: '',
-        url: url,
-        checkDate: null,
-        hasNewBooks: false,
-      });
+      const newSeries = await createSeriesMutation.mutateAsync({ ...seriesToAdd, id: 0 });
       queryClient.setQueryData<Series[]>(libraryKeys.series.list(), old => [...(old ?? []), newSeries]);
 
       toast.add({
         severity: 'success',
         summary: 'Potwierdzenie',
-        detail: 'Dodano serię: ' + title,
+        detail: 'Dodano cykl: ' + title,
         life: 3000,
       });
 
@@ -543,7 +534,7 @@
       toast.add({
         severity: 'error',
         summary: axiosError?.message,
-        detail: 'Nie dodano serii: ' + title,
+        detail: 'Nie dodano cyklu: ' + title,
         life: 5000,
       });
     }
@@ -867,13 +858,10 @@
     @save="saveAuthor"
     @cancel="cancelAddAuthor"
   />
-  <AddDialog
+  <AddEditSeriesDialog
     v-model:visible="showAddSeriesModal"
-    msg="Dodaj cykl"
-    label1="Tytuł:"
-    label2="URL:"
-    :value1="addSeriesPrefillTitle"
-    :value2="addSeriesPrefillUrl"
+    :default-title="addSeriesPrefillTitle"
+    :default-url="addSeriesPrefillUrl"
     @save="saveSeries"
     @cancel="cancelAddSeries"
   />

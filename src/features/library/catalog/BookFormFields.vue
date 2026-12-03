@@ -5,7 +5,7 @@
   import noCover from '@/assets/images/no_cover.jpg';
 
   /**
-   * Pola książki w katalogu (formularz `BookView`, okno `NewBookDialog`): okładka z adresem po lewej,
+   * Pola książki w katalogu (formularz `BookView`): okładka z adresem po lewej,
    * tytuł / autorzy / cykl i tom / kategorie / opis po prawej (telefon: jedna kolumna).
    * Z `showAddButtons` lista podpowiedzi ma na końcu „＋ Dodaj … „<wpisany tekst>”” - rodzic dostaje ten tekst.
    */
