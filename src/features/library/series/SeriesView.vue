@@ -1,482 +1,225 @@
 <script setup lang="ts">
+  import { computed, ref, watch } from 'vue';
+  import { useRoute, useRouter } from 'vue-router';
+  import { useToast } from 'primevue/usetoast';
   import TheMenuLibrary from '@/features/library/_shared/TheMenuLibrary.vue';
   import MainPageShell from '@/components/layout/MainPageShell.vue';
-  import ConfirmationDialog from '@/components/ConfirmationDialog.vue';
-  import AddEditSeriesDialog from './AddEditSeriesDialog.vue';
-  import OfficeIconButton from '@/components/OfficeIconButton.vue';
-  import { useSeriesListQuery } from '@/features/library/series/queries/useSeriesQueries';
+  import AddEditSeriesDialog from '@/features/library/series/AddEditSeriesDialog.vue';
+  import SeriesList from '@/features/library/series/SeriesList.vue';
+  import SeriesDetail from '@/features/library/series/SeriesDetail.vue';
+  import type { Series } from '@/features/library/series/types';
+  import { sortedSeries, useSeriesListQuery, useSeriesQuery } from '@/features/library/series/queries/useSeriesQueries';
   import {
     useCreateSeriesMutation,
     useDeleteSeriesMutation,
     useUpdateSeriesMutation,
   } from '@/features/library/series/queries/useSeriesMutations';
-  import { useBooksInSeriesQuery } from '@/features/library/catalog/queries/useBooksQueries';
-  import { useCreateUserbookMutation } from '@/features/library/shelf/queries/useUserbooksMutations';
+  import { useMediaQuery } from '@/composables/useMediaQuery';
   import { UtilsService } from '@/service/UtilsService';
-  import { computed, ref, watch } from 'vue';
-  import { useRoute, useRouter } from 'vue-router';
-  import type { Series } from '@/features/library/shelf/types';
-  import { useToast } from 'primevue/usetoast';
-  import ButtonOutlined from '@/components/ButtonOutlined.vue';
-  import { FilterMatchMode } from '@primevue/core/api';
-  import BookSmall from '@/features/library/series/BookSmall.vue';
-  import type { Book, UserBook } from '@/features/library/shelf/types';
-  import type { AxiosError } from 'axios';
-  import AddEditUserBookDialog from '@/features/library/shelf/AddEditUserBookDialog.vue';
-  import NewBookDialog from '@/features/library/catalog/NewBookDialog.vue';
-  import SeriesAssistant from '@/features/library/series/SeriesAssistant.vue';
-  import legimiLogo from '@/assets/images/legimi.png';
-  import upolujebookaLogo from '@/assets/images/upolujebooka.png';
-  import lubimyczytacLogo from '@/assets/images/lubimyczytac.png';
 
-  const toast = useToast();
+  /**
+   * Cykle: lista + wybrany cykl. Trasa `Series` (`/library/series`) = sama lista, `SeriesDetail`
+   * (`/library/series/:id`) = wybrany cykl. Komputer: obie kolumny obok siebie. Telefon: lista albo
+   * osobna strona cyklu z „←” (meta `mobileFormPage` - bez dolnej nawigacji).
+   */
+  const props = defineProps<{
+    id?: string;
+  }>();
+
   const route = useRoute();
   const router = useRouter();
+  const toast = useToast();
+  const isWide = useMediaQuery('(min-width: 768px)');
 
-  // filters
-  const filters = ref();
-  const initFilters = () => {
-    filters.value = {
-      global: { value: null, matchMode: FilterMatchMode.CONTAINS },
-    };
-  };
-  initFilters();
+  const { data: seriesData, isLoading: loadingList } = useSeriesListQuery();
+  const seriesList = computed(() => sortedSeries(seriesData.value));
 
-  const clearFilter = () => {
-    initFilters();
-  };
+  const selectedId = computed(() => {
+    const id = Number(props.id);
+    return Number.isFinite(id) && id > 0 ? id : null;
+  });
+  // Lista ma postęp (`bookCount` / `readCount`); gdy cyklu na niej nie ma (np. świeży link), pobierz go osobno.
+  const fromList = computed(() => seriesList.value.find(s => s.id === selectedId.value) ?? null);
+  const { data: seriesDetailData, isLoading: loadingDetail } = useSeriesQuery(
+    () => selectedId.value ?? 0,
+    () => !!selectedId.value && !fromList.value && !loadingList.value
+  );
+  const selected = computed<Series | null>(() => fromList.value ?? seriesDetailData.value ?? null);
 
-  const { data: seriesListData, isFetching: loadingSeries } = useSeriesListQuery();
+  const showList = computed(() => isWide.value || !selectedId.value);
+
+  function back() {
+    if (window.history.state?.back) router.back();
+    else void router.push({ name: 'Series' });
+  }
+
+  //
+  // DODAWANIE / EDYCJA
+  //
   const createSeriesMutation = useCreateSeriesMutation();
   const updateSeriesMutation = useUpdateSeriesMutation();
   const deleteSeriesMutation = useDeleteSeriesMutation();
-  const createUserbookMutation = useCreateUserbookMutation();
 
-  // Computed property for filtered series
-  const filteredSeries = computed(() => {
-    const series = seriesListData.value ?? [];
-    if (!filters.value.global.value) {
-      return series;
-    }
+  const showSeriesDialog = ref(false);
+  const editingId = ref(0);
+  const isEditMode = ref(false);
 
-    const searchTerm = filters.value.global.value.toLowerCase();
-    return series.filter(
-      (serie: Series) =>
-        serie.title.toLowerCase().includes(searchTerm) || serie.description?.toLowerCase().includes(searchTerm)
-    );
-  });
-
-  const seriesTemp = ref<Series>();
-  const selectedSeries = ref<Series | null>(null);
-  const selectedSeriesId = computed(() => selectedSeries.value?.id ?? 0);
-  const { data: seriesBooksData, refetch: refetchSeriesBooks } = useBooksInSeriesQuery(
-    selectedSeriesId,
-    computed(() => selectedSeriesId.value > 0)
-  );
-  const seriesBooks = computed(() =>
-    [...(seriesBooksData.value ?? [])].sort(
-      (a: Book, b: Book) => Number.parseFloat(a.bookInSeriesNo) - Number.parseFloat(b.bookInSeriesNo)
-    )
-  );
-
-  // Funkcja do formatowania daty
-  const formatDate = (date: Date | null) => {
-    if (!date) return 'Brak daty';
-    return new Date(date).toLocaleDateString('pl-PL');
-  };
-
-  // Funkcja do parsowania URL-i
-  const parseUrls = (urlString: string) => {
-    if (!urlString) return [];
-    return urlString.split(';;').filter(url => url.trim() !== '');
-  };
-
-  // Funkcja do określania logo na podstawie URL
-  const getLogoForUrl = (url: string): string | undefined => {
-    const lowerUrl = url.toLowerCase();
-
-    if (lowerUrl.includes('legimi')) {
-      return legimiLogo;
-    } else if (lowerUrl.includes('upolujebooka')) {
-      return upolujebookaLogo;
-    } else if (lowerUrl.includes('lubimyczytac')) {
-      return lubimyczytacLogo;
-    }
-
-    // Domyślna ikona dla innych URL-i
-    return undefined;
-  };
-
-  //
-  //-------------------------------------------------DELETE -------------------------------------------------
-  //
-  const showDeleteConfirmationDialog = ref<boolean>(false);
-  const confirmDelete = (series: Series) => {
-    seriesTemp.value = series;
-    showDeleteConfirmationDialog.value = true;
-  };
-  const deleteConfirmationMessage = computed(() => {
-    if (seriesTemp.value) return `Czy chcesz usunąć cykl: <b>${seriesTemp.value?.title}</b>?`;
-    return 'No message';
-  });
-  const submitDelete = async () => {
-    console.log('submitDelete()');
-    showDeleteConfirmationDialog.value = false;
-    if (seriesTemp.value) {
-      await deleteSeriesMutation
-        .mutateAsync(seriesTemp.value.id)
-        .then(() => {
-          toast.add({
-            severity: 'success',
-            summary: 'Potwierdzenie',
-            detail: 'Usunięto cykl: ' + seriesTemp.value?.title,
-            life: 3000,
-          });
-          seriesTemp.value = undefined;
-        })
-        .catch((reason: AxiosError) => {
-          console.log('submitDelete() error', reason);
-          toast.add({
-            severity: 'error',
-            summary: 'Błąd',
-            detail:
-              reason?.response?.data && (reason.response.data as any).message
-                ? (reason.response.data as any).message
-                : 'Nie usunięto cyklu: ' + seriesTemp.value?.title,
-            life: 5000,
-          });
-        });
-    }
-  };
-
-  //
-  //-------------------------------------------------ADD/EDIT -------------------------------------------------
-  //
-  const showAddDialog = ref<boolean>(false);
-  const isEditMode = ref<boolean>(false);
-  const editingSeriesId = ref<number>(0);
-
-  // Userbook dialog variables
-  const showUserbookDialog = ref<boolean>(false);
-  const showAddNewBookDialog = ref<boolean>(false);
-  const tempIdBook = ref<number>(0);
-  const bookToAdd = ref<Book>({
-    id: 0,
-    series: null,
-    authors: [],
-    categories: [],
-    title: '',
-    description: '',
-    cover: '',
-    bookInSeriesNo: '',
-  });
-
-  const addSeries = () => {
+  function addSeries() {
     isEditMode.value = false;
-    editingSeriesId.value = 0;
-    showAddDialog.value = true;
-  };
-
-  function isNewSeriesQuery(v: unknown): boolean {
-    if (v === '1' || v === 1) return true;
-    if (Array.isArray(v) && v[0] != null) return String(v[0]) === '1';
-    return false;
+    editingId.value = 0;
+    showSeriesDialog.value = true;
+  }
+  function editSeries(series: Series) {
+    isEditMode.value = true;
+    editingId.value = series.id;
+    showSeriesDialog.value = true;
   }
 
+  // `?new=1` (np. z innego widoku) otwiera okno nowego cyklu.
   watch(
     () => route.query.new,
-    v => {
-      if (!isNewSeriesQuery(v)) return;
+    value => {
+      if (String(Array.isArray(value) ? value[0] : value) !== '1') return;
       addSeries();
-      router.replace({ name: 'Series', query: {} });
+      void router.replace({ query: {} });
     },
     { immediate: true }
   );
 
-  const editSeries = (item: Series) => {
-    isEditMode.value = true;
-    editingSeriesId.value = item.id;
-    showAddDialog.value = true;
-  };
-
-  const submitAddEdit = async (seriesData: Series) => {
-    console.log('submitAddEdit()', seriesData);
-    showAddDialog.value = false;
-
+  async function submitSeries(series: Series) {
+    showSeriesDialog.value = false;
     try {
       if (isEditMode.value) {
-        await updateSeriesMutation.mutateAsync(seriesData);
+        await updateSeriesMutation.mutateAsync(series);
         toast.add({
           severity: 'success',
           summary: 'Potwierdzenie',
-          detail: 'Zaktualizowano cykl: ' + seriesData.title,
+          detail: `Zaktualizowano cykl: ${series.title}`,
           life: 3000,
         });
       } else {
-        await createSeriesMutation.mutateAsync(seriesData);
+        const created = await createSeriesMutation.mutateAsync(series);
         toast.add({
           severity: 'success',
           summary: 'Potwierdzenie',
-          detail: 'Dodano cykl: ' + seriesData.title,
+          detail: `Dodano cykl: ${series.title}`,
           life: 3000,
         });
+        if (created?.id) void router.push({ name: 'SeriesDetail', params: { id: created.id } });
       }
-    } catch (reason: any) {
+    } catch (error) {
       toast.add({
         severity: 'error',
-        summary: reason?.message || 'Błąd',
-        detail: `Nie udało się ${isEditMode.value ? 'zaktualizować' : 'dodać'} cyklu: ` + seriesData.title,
-        life: 3000,
+        summary: 'Błąd',
+        detail: UtilsService.getApiErrorMessage(
+          error,
+          `Nie udało się ${isEditMode.value ? 'zaktualizować' : 'dodać'} cyklu: ${series.title}`
+        ),
+        life: 5000,
       });
     }
-  };
+  }
 
-  // Userbook methods
-  const addUserbook = (book: Book) => {
-    tempIdBook.value = book.id;
-    showUserbookDialog.value = true;
-  };
-
-  const addBook = (book: Book) => {
-    console.log('showAddNewBookDialog', book);
-    bookToAdd.value = book;
-    showAddNewBookDialog.value = true;
-  };
-
-  const submitAddUserbook = async (newUserbook: UserBook) => {
-    showUserbookDialog.value = false;
-    if (newUserbook) {
-      await createUserbookMutation
-        .mutateAsync(newUserbook)
-        .then(() => {
-          toast.add({
-            severity: 'success',
-            summary: 'Potwierdzenie',
-            detail: 'Dodano książkę na półkę: ' + newUserbook.book?.title,
-            life: 3000,
-          });
-        })
-        .catch((error: AxiosError) => {
-          toast.add({
-            severity: 'error',
-            summary: 'Błąd',
-            detail: UtilsService.getApiErrorMessage(
-              error,
-              'Nie udało się dodać książki na półkę: ' + newUserbook.book?.title
-            ),
-            life: 5000,
-          });
-        });
+  //
+  // USUWANIE
+  //
+  const seriesToDelete = ref<Series | null>(null);
+  const showDeleteDialog = computed({
+    get: () => !!seriesToDelete.value,
+    set: value => {
+      if (!value) seriesToDelete.value = null;
+    },
+  });
+  async function confirmDelete() {
+    const series = seriesToDelete.value;
+    if (!series) return;
+    try {
+      await deleteSeriesMutation.mutateAsync(series.id);
+      seriesToDelete.value = null;
+      toast.add({
+        severity: 'success',
+        summary: 'Potwierdzenie',
+        detail: `Usunięto cykl: ${series.title}`,
+        life: 3000,
+      });
+      void router.push({ name: 'Series' });
+    } catch (error) {
+      toast.add({
+        severity: 'error',
+        summary: 'Błąd',
+        detail: UtilsService.getApiErrorMessage(error, `Nie udało się usunąć cyklu: ${series.title}`),
+        life: 5000,
+      });
     }
-  };
-
-  const afterSavedBook = async () => {
-    showAddNewBookDialog.value = false;
-    if (selectedSeries.value) {
-      await refetchSeriesBooks();
-    }
-  };
-
-  const onRowSelect = (event: { data: Series }) => {
-    console.log('onRowSelect()', event.data);
-    selectedSeries.value = event.data;
-  };
+  }
 </script>
 
 <template>
-  <MainPageShell :scroll-default-slot="false">
+  <AddEditSeriesDialog
+    v-model:visible="showSeriesDialog"
+    :id-series="editingId"
+    :is-edit="isEditMode"
+    @save="submitSeries"
+    @cancel="showSeriesDialog = false"
+  />
+  <Dialog
+    v-model:visible="showDeleteDialog"
+    modal
+    header="Usunąć cykl?"
+    :draggable="false"
+    :pt="{ root: { class: 'w-[calc(100vw-2rem)] max-w-md' } }"
+  >
+    <p class="text-surface-700 dark:text-surface-200">
+      Cykl <strong class="text-surface-900 dark:text-surface-0">„{{ seriesToDelete?.title }}”</strong> zniknie z
+      biblioteki. Backend nie pozwoli go usunąć, dopóki należą do niego książki.
+    </p>
+    <template #footer>
+      <Button label="Anuluj" text severity="secondary" @click="seriesToDelete = null" />
+      <Button
+        label="Usuń cykl"
+        icon="pi pi-trash"
+        severity="danger"
+        :loading="deleteSeriesMutation.isPending.value"
+        @click="confirmDelete"
+      />
+    </template>
+  </Dialog>
+
+  <MainPageShell :scroll-default-slot="!isWide">
     <template #top>
       <TheMenuLibrary />
     </template>
-    <div class="flex min-h-0 min-w-0 flex-1 flex-row">
-      <div class="flex min-h-0 min-w-0 w-1/3 flex-col">
-        <AddEditSeriesDialog
-          v-model:visible="showAddDialog"
-          :id-series="editingSeriesId"
-          :is-edit="isEditMode"
-          @save="submitAddEdit"
-          @cancel="showAddDialog = false"
+
+    <div class="flex min-h-0 flex-1 md:grid md:grid-cols-[22rem_minmax(0,1fr)] xl:grid-cols-[25rem_minmax(0,1fr)]">
+      <aside
+        v-if="showList"
+        aria-label="Lista cykli"
+        class="flex min-h-0 w-full flex-col md:border-r md:border-surface-200 md:bg-surface-50 dark:md:border-surface-800 dark:md:bg-surface-950"
+      >
+        <SeriesList :series="seriesList" :loading="loadingList" :selected-id="selectedId" @add="addSeries" />
+      </aside>
+
+      <main v-if="isWide || selectedId" class="min-h-0 w-full min-w-0 md:overflow-y-auto">
+        <SeriesDetail
+          v-if="selected"
+          :key="selected.id"
+          :series="selected"
+          @back="back"
+          @edit="editSeries"
+          @delete="seriesToDelete = $event"
         />
-        <ConfirmationDialog
-          v-model:visible="showDeleteConfirmationDialog"
-          :msg="deleteConfirmationMessage"
-          label="Usuń"
-          @save="submitDelete"
-          @cancel="showDeleteConfirmationDialog = false"
-        />
-
-        <AddEditUserBookDialog
-          v-model:visible="showUserbookDialog"
-          :id-book="tempIdBook"
-          @save="submitAddUserbook"
-          @cancel="showUserbookDialog = false"
-        />
-
-        <NewBookDialog
-          v-model:visible="showAddNewBookDialog"
-          :book-to-add="bookToAdd"
-          @saved="afterSavedBook"
-          @close="showAddNewBookDialog = false"
-        />
-
-        <Panel class="series-panel my-3 mx-2 flex min-h-0 flex-1 flex-col overflow-hidden">
-          <DataTable
-            scrollable
-            scrollHeight="flex"
-            :value="filteredSeries"
-            removable-sort
-            v-model:filters="filters"
-            filter-display="menu"
-            :global-filter-fields="['title', 'description']"
-            table-style="width: 100%"
-            row-hover
-            size="small"
-            selectionMode="single"
-            v-model:selection="selectedSeries"
-            @row-select="onRowSelect"
-          >
-            <template #header>
-              <div class="flex justify-between">
-                <ButtonOutlined text="Dodaj" icon="pi pi-plus" title="Dodaj nowy cykl" @click="addSeries()" />
-                <div class="flex gap-4">
-                  <IconField icon-position="left">
-                    <InputIcon>
-                      <i class="pi pi-search" />
-                    </InputIcon>
-                    <InputText class="max-w-32!" v-model="filters['global'].value" placeholder="wyszukaj..." />
-                  </IconField>
-                  <Button
-                    type="button"
-                    icon="pi pi-filter-slash"
-                    outlined
-                    size="small"
-                    title="Wyczyść filtry"
-                    @click="clearFilter()"
-                  />
-                </div>
-                <div v-if="loadingSeries">
-                  <ProgressSpinner class="ml-3" style="width: 35px; height: 35px" stroke-width="5" />
-                </div>
-              </div>
-            </template>
-
-            <template #empty>
-              <p v-if="!loadingSeries" class="text-red-500">Nie znaleziono cykli...</p>
-            </template>
-
-            <!--      TITLE        -->
-            <Column field="title" header="Tytuł" :sortable="true">
-              <template #body="slotProps">
-                <span :title="slotProps.data.description" class="cursor-help">
-                  {{ slotProps.data.title }}
-                </span>
-              </template>
-            </Column>
-
-            <!--      URL     -->
-            <Column field="url" header="Linki" :sortable="true">
-              <template #body="slotProps">
-                <div class="flex gap-1">
-                  <a
-                    v-for="(url, index) in parseUrls(slotProps.data.url)"
-                    :key="index"
-                    :href="url"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    :title="url"
-                    class="text-blue-600 hover:text-blue-800"
-                  >
-                    <img v-if="getLogoForUrl(url)" :src="getLogoForUrl(url)" :alt="url" class="w-5 h-5" />
-                    <i v-else class="pi pi-external-link text-sm"></i>
-                  </a>
-                </div>
-              </template>
-            </Column>
-
-            <!--  CHECK DATE  -->
-            <Column field="checkDate" header="Data sprawdzenia" :sortable="true" style="max-width: 140px">
-              <template #body="slotProps">
-                {{ formatDate(slotProps.data.checkDate) }}
-              </template>
-            </Column>
-
-            <!--                EDIT, DELETE-->
-            <Column header="Akcja" :exportable="false" style="max-width: 70px; justify-items: center">
-              <template #body="slotProps">
-                <div class="flex flex-row justify-between">
-                  <OfficeIconButton
-                    class="text-orange-500"
-                    title="Edytuj cykl"
-                    icon="pi pi-file-edit"
-                    @click="editSeries(slotProps.data)"
-                  />
-                  <OfficeIconButton
-                    title="Usuń cykl"
-                    icon="pi pi-trash"
-                    class="text-red-500"
-                    @click="confirmDelete(slotProps.data)"
-                  />
-                </div>
-              </template>
-            </Column>
-          </DataTable>
-        </Panel>
-      </div>
-
-      <!-- Books container: bez display:flex na zewnątrz — brak rozciągania kart na wysokość kolumny -->
-      <div class="min-h-0 min-w-0 w-2/3 flex-1 overflow-y-auto p-4">
-        <template v-if="selectedSeries">
-          <SeriesAssistant :series="selectedSeries" />
-          <div class="flex flex-wrap content-start items-start gap-4">
-            <BookSmall
-              v-for="book in seriesBooks"
-              :key="book.id"
-              :book="book"
-              @new-userbook="addUserbook"
-              @exist-userbook="addUserbook"
-              @new-book="addBook"
-            />
-          </div>
-        </template>
-        <div v-else class="flex items-center justify-center h-full text-lg text-gray-500">
-          Wybierz cykl, aby zobaczyć książki z tego cyklu
+        <p v-else-if="selectedId && (loadingList || loadingDetail)" class="p-8 text-surface-600 dark:text-surface-400">
+          Wczytywanie…
+        </p>
+        <p v-else-if="selectedId" class="p-8 text-surface-600 dark:text-surface-400">Nie znaleziono cyklu.</p>
+        <div
+          v-else
+          class="flex h-full flex-col items-center justify-center gap-2 p-8 text-center text-surface-600 dark:text-surface-400"
+        >
+          <i class="pi pi-clone text-3xl" aria-hidden="true" />
+          <p>Wybierz cykl z listy, aby zobaczyć tomy i postęp.</p>
         </div>
-      </div>
+      </main>
     </div>
   </MainPageShell>
 </template>
-
-<style scoped>
-  :deep(.p-panel-header) {
-    padding: 0.25rem !important;
-  }
-
-  :deep(.series-panel.p-panel) {
-    display: flex;
-    flex-direction: column;
-    flex: 1 1 0%;
-    min-height: 0;
-    min-width: 0;
-    overflow: hidden;
-  }
-  :deep(.series-panel .p-panel-content-container) {
-    flex: 1 1 0%;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-  }
-  :deep(.series-panel .p-panel-content) {
-    flex: 1 1 0%;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-  }
-  :deep(.series-panel .p-datatable) {
-    flex: 1 1 0%;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-  }
-</style>

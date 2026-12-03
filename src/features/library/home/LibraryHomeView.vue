@@ -3,10 +3,10 @@
   import MainPageShell from '@/components/layout/MainPageShell.vue';
   import { UtilsService } from '@/service/UtilsService';
   import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+  import { useRouter } from 'vue-router';
   import moment from 'moment';
   import { seriesWithNewBooks, useSeriesListQuery } from '@/features/library/series/queries/useSeriesQueries';
   import { useUserbooksByStatusAndYearQuery } from '@/features/library/shelf/queries/useUserbooksQueries';
-  import SeriesCarousel from '@/features/library/series/SeriesCarusel.vue';
   import LibraryAskDialog from '@/features/library/home/LibraryAskDialog.vue';
   import { isSpeechRecognitionSupported } from '@/composables/useSpeechRecognition';
   import { CameraIcon, MicrophoneIcon } from '@heroicons/vue/24/outline';
@@ -78,25 +78,12 @@
   });
   onBeforeUnmount(() => window.removeEventListener('resize', measureDashboard));
 
-  const showSeriesDialog = ref<boolean>(false);
-  const selectedSeries = ref<Series | null>(null);
-  const showSeries = (series: Series) => {
-    selectedSeries.value = series;
-    showSeriesDialog.value = true;
-  };
+  const router = useRouter();
+  // Nowość w cyklu → strona cyklu (tomy, „Sprawdź nowe tomy”).
+  const showSeries = (series: Series) => void router.push({ name: 'SeriesDetail', params: { id: series.id } });
 </script>
 
 <template>
-  <Dialog
-    v-if="selectedSeries"
-    v-model:visible="showSeriesDialog"
-    header=" "
-    modal
-    class="w-[95vw] md:w-auto md:max-w-[80vw]"
-  >
-    <series-carousel :series="selectedSeries" />
-  </Dialog>
-
   <ReadNowActions ref="actions" />
 
   <MainPageShell>

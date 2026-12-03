@@ -15,7 +15,6 @@
     { label: 'Autorzy', icon: 'pi-users', to: { name: 'Authors' } },
     { label: 'Księgarnie', icon: 'pi-shop', to: { name: 'Bookstores' } },
     { label: 'Statystyki', icon: 'pi-chart-line', to: { name: 'Statistics' } },
-    { label: 'Szukaj cyklu', icon: 'pi-search', to: { name: 'SeriesSearch' } },
   ];
 
   function go(to: RouteLocationRaw) {

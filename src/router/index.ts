@@ -5,8 +5,8 @@ declare module 'vue-router' {
     /** Na telefonie (< md) moduł ma własny górny pasek i dolną nawigację - globalny `TheHeader` jest ukryty. */
     mobileModuleBar?: boolean;
     /**
-     * Formularz na telefonie: bez górnego paska modułu i dolnej nawigacji - widok ma własny nagłówek „←”
-     * i przyklejony przycisk zapisu (działa razem z `mobileModuleBar`).
+     * Podstrona na telefonie (formularz, strona cyklu): bez górnego paska modułu i dolnej nawigacji - widok ma
+     * własny nagłówek „←” (działa razem z `mobileModuleBar`).
      */
     mobileFormPage?: boolean;
   }
@@ -47,7 +47,6 @@ import BookView from '@/features/library/catalog/BookView.vue';
 import BookstoresView from '@/features/library/bookstores/BookstoresView.vue';
 import AuthorsView from '@/features/library/authors/AuthorsView.vue';
 import ShelfView from '@/features/library/shelf/ShelfView.vue';
-import SeriesSearchView from '@/features/library/series/SeriesSearchView.vue';
 import SeriesView from '@/features/library/series/SeriesView.vue';
 import StatisticsView from '@/features/library/shelf/StatisticsView.vue';
 
@@ -177,16 +176,23 @@ const routes = [
     meta: { mobileModuleBar: true },
   },
   {
+    // Dawne „Szukaj cyklu” - sprawdzanie nowych tomów jest teraz na stronie cyklu.
     path: '/library/book/series',
     name: 'SeriesSearch',
-    component: SeriesSearchView,
-    meta: { mobileModuleBar: true },
+    redirect: { name: 'Series' },
   },
   {
     path: '/library/series',
     name: 'Series',
     component: SeriesView,
     meta: { mobileModuleBar: true },
+  },
+  {
+    path: '/library/series/:id',
+    name: 'SeriesDetail',
+    component: SeriesView,
+    props: true,
+    meta: { mobileModuleBar: true, mobileFormPage: true },
   },
   {
     path: '/library/statistics',
