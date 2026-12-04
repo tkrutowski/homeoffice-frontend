@@ -22,8 +22,10 @@
   @apply relative transition-none;
 }
 
-.p-togglebutton.p-togglebutton-checked::before {
-  @apply bg-surface-0 dark:bg-surface-800 shadow-[0px_1px_2px_0px_rgba(0,0,0,0.02),0px_1px_2px_0px_rgba(0,0,0,0.04)];
+/* Wariant `dark` to `&:where(.dark ...)` - doklejony za `::before` dawał nieprawidłowy selektor i w ciemnym motywie
+   zostawało jasne tło pod jasnym tekstem. Dlatego warianty `before:` na samym przycisku (`dark:before:` = `.dark …::before`). */
+.p-togglebutton.p-togglebutton-checked {
+  @apply before:bg-surface-0 dark:before:bg-surface-800 before:shadow-[0px_1px_2px_0px_rgba(0,0,0,0.02),0px_1px_2px_0px_rgba(0,0,0,0.04)];
 }
 
 .p-togglebutton:not(:disabled):not(.p-togglebutton-checked):hover {
