@@ -4,7 +4,7 @@
   import { useToast } from 'primevue/usetoast';
   import TheMenuLibrary from '@/features/library/_shared/TheMenuLibrary.vue';
   import MainPageShell from '@/components/layout/MainPageShell.vue';
-  import AddDialog from '@/components/AddDialog.vue';
+  import AuthorDialog from '@/features/library/authors/AuthorDialog.vue';
   import AuthorList from '@/features/library/authors/AuthorList.vue';
   import AuthorDetail from '@/features/library/authors/AuthorDetail.vue';
   import type { Author } from '@/features/library/authors/types';
@@ -64,14 +64,10 @@
     showAuthorDialog.value = true;
   }
 
-  async function submitAuthor(lastName: string, firstName: string) {
+  const savingAuthor = computed(() => createAuthorMutation.isPending.value || updateAuthorMutation.isPending.value);
+
+  async function submitAuthor(author: Author) {
     const editing = editingAuthor.value;
-    if (!lastName.trim()) {
-      toast.add({ severity: 'warn', summary: 'Uzupełnij', detail: 'Podaj nazwisko autora.', life: 3000 });
-      return;
-    }
-    showAuthorDialog.value = false;
-    const author: Author = { id: editing?.id ?? 0, lastName: lastName.trim(), firstName: firstName.trim() };
     const name = `${author.firstName} ${author.lastName}`.trim();
     try {
       if (editing) {
@@ -82,9 +78,11 @@
           detail: `Zaktualizowano autora: ${name}`,
           life: 3000,
         });
+        showAuthorDialog.value = false;
       } else {
         const created = await createAuthorMutation.mutateAsync(author);
         toast.add({ severity: 'success', summary: 'Potwierdzenie', detail: `Dodano autora: ${name}`, life: 3000 });
+        showAuthorDialog.value = false;
         if (created?.id) void router.push({ name: 'AuthorDetail', params: { id: created.id } });
       }
     } catch (error) {
@@ -98,6 +96,12 @@
         life: 5000,
       });
     }
+  }
+
+  /** Duplikat w oknie: przejście do istniejącego autora. */
+  function openExistingAuthor(author: Author) {
+    showAuthorDialog.value = false;
+    void router.push({ name: 'AuthorDetail', params: { id: author.id } });
   }
 
   //
@@ -131,15 +135,12 @@
 </script>
 
 <template>
-  <AddDialog
+  <AuthorDialog
     v-model:visible="showAuthorDialog"
-    :msg="editingAuthor ? 'Edytuj autora' : 'Nowy autor'"
-    label1="Nazwisko"
-    label2="Imię"
-    :value1="editingAuthor?.lastName ?? ''"
-    :value2="editingAuthor?.firstName ?? ''"
+    :author="editingAuthor"
+    :saving="savingAuthor"
     @save="submitAuthor"
-    @cancel="showAuthorDialog = false"
+    @use-existing="openExistingAuthor"
   />
   <Dialog
     v-model:visible="showDeleteDialog"

@@ -9,6 +9,7 @@
   import MainPageShell from '@/components/layout/MainPageShell.vue';
   import AddDialog from '@/components/AddDialog.vue';
   import AddEditSeriesDialog from '@/features/library/series/AddEditSeriesDialog.vue';
+  import AuthorDialog from '@/features/library/authors/AuthorDialog.vue';
   import BookFormFields from '@/features/library/catalog/BookFormFields.vue';
   import AddEditUserBookDialog from '@/features/library/shelf/AddEditUserBookDialog.vue';
   import DeleteBookConfirm from '@/features/library/catalog/DeleteBookConfirm.vue';
@@ -186,6 +187,8 @@
   const addAuthorFromUrlFlow = ref(false);
   const addAuthorPrefillFirstName = ref('');
   const addAuthorPrefillLastName = ref('');
+  /** Tekst, z którego podzielono imię / nazwisko (podpowiedź „sprawdź podział” w oknie autora). */
+  const addAuthorSourceText = ref('');
   const addSeriesFromUrlFlow = ref(false);
   const addSeriesPrefillTitle = ref('');
   const addSeriesPrefillUrl = ref('');
@@ -196,6 +199,7 @@
     addSeriesFromUrlFlow.value = false;
     addAuthorPrefillFirstName.value = '';
     addAuthorPrefillLastName.value = '';
+    addAuthorSourceText.value = '';
     addSeriesPrefillTitle.value = '';
     addSeriesPrefillUrl.value = '';
   }
@@ -206,6 +210,7 @@
     const words = text.trim().split(/\s+/).filter(Boolean);
     addAuthorPrefillLastName.value = words.length ? words[words.length - 1] : '';
     addAuthorPrefillFirstName.value = words.slice(0, -1).join(' ');
+    addAuthorSourceText.value = text.trim();
     showAddModal.value = true;
   }
 
@@ -242,6 +247,7 @@
       addSeriesFromUrlFlow.value = false;
       addAuthorPrefillFirstName.value = item.author.firstName;
       addAuthorPrefillLastName.value = item.author.lastName;
+      addAuthorSourceText.value = `${item.author.firstName} ${item.author.lastName}`.trim();
       showAddSeriesModal.value = false;
       showAddModal.value = true;
     }
@@ -254,10 +260,6 @@
     showAddModal.value = false;
     showAddSeriesModal.value = false;
     nextTick(() => processNextUrlSearchPending());
-  }
-
-  function cancelAddAuthor() {
-    showAddModal.value = false;
   }
 
   function cancelAddSeries() {
@@ -465,18 +467,11 @@
   //--------------------------------------------------AUTHOR
   //
 
-  async function saveAuthor(firstName: string, lastName: string) {
-    if (firstName.length === 0 || lastName.length === 0) {
-      showError('Uzupełnij brakujące elementy');
-      return;
-    }
-
+  /** Z okna autora (`AuthorDialog`): nazwisko wymagane, imię opcjonalne; duplikat odrzuca okno i backend. */
+  async function saveAuthor(authorToAdd: Author) {
+    const { firstName, lastName } = authorToAdd;
     try {
-      const newAuthor = await createAuthorMutation.mutateAsync({
-        id: 0,
-        firstName: firstName,
-        lastName: lastName,
-      });
+      const newAuthor = await createAuthorMutation.mutateAsync({ ...authorToAdd, id: 0 });
       queryClient.setQueryData<Author[]>(libraryKeys.authors.list(), old => [...(old ?? []), newAuthor]);
 
       toast.add({
@@ -498,11 +493,20 @@
       const axiosError = reason as AxiosError;
       toast.add({
         severity: 'error',
-        summary: axiosError?.message,
-        detail: 'Nie dodano autora: ' + firstName + ' ' + lastName,
+        summary: 'Błąd',
+        detail: UtilsService.getApiErrorMessage(axiosError, `Nie dodano autora: ${firstName} ${lastName}`.trim()),
         life: 5000,
       });
     }
+  }
+
+  /** „Użyj tego autora” przy duplikacie: istniejący autor trafia do pola (w imporcie - następny krok kolejki). */
+  function useExistingAuthor(existing: Author) {
+    if (!selectedAuthors.value.some((a: Author) => a.id === existing.id)) {
+      selectedAuthors.value = [...selectedAuthors.value, existing];
+    }
+    if (addAuthorFromUrlFlow.value) advanceUrlSearchQueue();
+    else showAddModal.value = false;
   }
 
   //
@@ -848,15 +852,14 @@
 </script>
 
 <template>
-  <AddDialog
+  <AuthorDialog
     v-model:visible="showAddModal"
-    label2="Nazwisko:"
-    msg="Dodaj autora"
-    label1="Imię:"
-    :value1="addAuthorPrefillFirstName"
-    :value2="addAuthorPrefillLastName"
+    :default-first-name="addAuthorPrefillFirstName"
+    :default-last-name="addAuthorPrefillLastName"
+    :source-text="addAuthorSourceText"
+    :saving="createAuthorMutation.isPending.value"
     @save="saveAuthor"
-    @cancel="cancelAddAuthor"
+    @use-existing="useExistingAuthor"
   />
   <AddEditSeriesDialog
     v-model:visible="showAddSeriesModal"
