@@ -4,10 +4,11 @@ import { fetchDevice, fetchDevices, fetchDeviceTypes } from '@/features/device/d
 import { deviceKeys } from '@/features/device/_shared/queryKeys';
 import { bindQueryArgs } from '@/config/bindQueryArgs';
 
-export function useDevicesListQuery() {
+export function useDevicesListQuery(enabled: MaybeRefOrGetter<boolean> = true) {
   return useQuery({
     queryKey: deviceKeys.devices.list(),
     queryFn: fetchDevices,
+    enabled: computed(() => toValue(enabled)),
   });
 }
 

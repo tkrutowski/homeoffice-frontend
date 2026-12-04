@@ -88,9 +88,10 @@ export function useUserbooksSearchQuery(query: MaybeRefOrGetter<string>, enabled
   });
 }
 
-export function useBookStatisticsQuery() {
+export function useBookStatisticsQuery(enabled: MaybeRefOrGetter<boolean> = true) {
   return useQuery({
     queryKey: libraryKeys.shelf.statistics(),
     queryFn: fetchBookStatistics,
+    enabled: computed(() => toValue(enabled)),
   });
 }

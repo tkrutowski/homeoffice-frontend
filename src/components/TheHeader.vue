@@ -1,58 +1,66 @@
 <script lang="ts" setup>
+  import { computed, ref } from 'vue';
+  import { useRoute } from 'vue-router';
   import { useAuthorizationStore } from '@/stores/authorization';
   import ThemeSwitcher from './ThemeSwitcher.vue';
-  import InstanceControl from '@/components/share/InstanceControl.vue';
   import NotificationsBell from '@/components/NotificationsBell.vue';
-  import { EC2_CONTROL_ENABLED, EC2_INSTANCE_ID, EC2_INSTANCE_NAME } from '@/config/ec2';
+  import AccountMenuContent from '@/components/layout/AccountMenuContent.vue';
+  import { APP_MODULES } from '@/components/layout/appModules';
   import { useUserBadge } from '@/composables/useUserBadge';
-  import { ref } from 'vue';
-  import { useRouter } from 'vue-router';
-  import type { MenuItem } from 'primevue/menuitem';
 
+  /**
+   * Globalny nagłówek (na telefonie ukryty na trasach z `mobileModuleBar` / `mobileAppBar`).
+   * Od lg linki do modułów (aktywny podkreślony), menu konta pod plakietką: ustawienia, administracja, serwer, wylogowanie.
+   */
   const authStore = useAuthorizationStore();
-  const router = useRouter();
-  const { fullName, email, initials, avatarUrl, showAvatarImage, onAvatarError } = useUserBadge();
+  const route = useRoute();
+  const { fullName, initials, avatarUrl, showAvatarImage, onAvatarError } = useUserBadge();
 
-  // Menu konta pod plakietką - jedno miejsce na wylogowanie we wszystkich modułach.
+  const modules = computed(() =>
+    authStore.isAuthenticatedOrToken ? APP_MODULES.filter(module => module.hasAccess(authStore)) : []
+  );
+  const activeModule = computed(() => APP_MODULES.find(module => module.matches(route.path))?.key ?? null);
+
   const accountMenu = ref();
-  const accountMenuItems: MenuItem[] = [
-    { label: 'Ustawienia konta', icon: 'pi pi-user', command: () => void router.push({ name: 'AccountSettings' }) },
-    { separator: true },
-    {
-      label: 'Wyloguj',
-      icon: 'pi pi-power-off',
-      class: 'text-red-600 dark:text-red-400',
-      command: () => authStore.logout(),
-    },
-  ];
+  const accountMenuOpen = ref(false);
+
+  // Aktywny moduł: kolor primary + podkreślenie u dołu (ramka 3px; nieaktywne mają przezroczystą, żeby tekst nie skakał).
+  const moduleClass = (active: boolean) =>
+    active ? 'border-b-primary text-primary font-semibold' : 'border-b-transparent text-surface-0 hover:bg-white/10';
 </script>
 
 <template>
-  <header class="flex h-20 w-full items-center justify-between gap-4 bg-[#515455] px-6 sm:px-10">
-    <router-link :to="{ name: 'Home' }" class="flex items-center gap-3">
+  <header class="flex h-20 w-full items-center gap-4 bg-[#515455] px-6 sm:px-10">
+    <router-link :to="{ name: 'Home' }" class="flex shrink-0 items-center gap-3 lg:mr-4">
       <img src="/homeoffice-mark.svg" alt="HomeOffice logo" class="h-10 w-10" />
       <span class="text-xl font-bold text-surface-0">HomeOffice</span>
     </router-link>
 
-    <div class="flex items-center gap-4">
-      <div v-if="EC2_CONTROL_ENABLED" class="flex items-center gap-1">
-        <InstanceControl
-          v-if="authStore.hasAccessAdmin"
-          :idInstance="'i-0c84ab8759cefd840'"
-          :nameInstance="'Smartgaz'"
-        />
-        <InstanceControl :idInstance="EC2_INSTANCE_ID" :nameInstance="EC2_INSTANCE_NAME" />
-      </div>
+    <nav aria-label="Moduły" class="hidden min-w-0 flex-1 items-stretch self-stretch lg:flex">
+      <router-link
+        v-for="module in modules"
+        :key="module.key"
+        :to="module.to"
+        :aria-current="activeModule === module.key ? 'page' : undefined"
+        class="flex items-center gap-2 whitespace-nowrap border-y-[3px] border-t-transparent px-4 text-[15px] transition-colors"
+        :class="moduleClass(activeModule === module.key)"
+      >
+        <i :class="`pi ${module.icon}`" aria-hidden="true" />
+        {{ module.label }}
+      </router-link>
+    </nav>
+    <span class="flex-1 lg:hidden" />
 
+    <div class="flex items-center gap-2 sm:gap-4">
       <NotificationsBell v-if="authStore.isAuthenticatedOrToken" />
       <ThemeSwitcher />
 
       <button
         v-if="authStore.isAuthenticatedOrToken"
         type="button"
-        class="flex items-center gap-3 rounded-full border-2 border-primary py-1.5 pl-1.5 pr-4 transition-colors hover:bg-white/10"
-        aria-haspopup="menu"
-        aria-controls="account-menu"
+        class="flex items-center gap-3 rounded-full border-2 border-primary p-1.5 transition-colors hover:bg-white/10 xl:pr-4"
+        aria-haspopup="true"
+        :aria-expanded="accountMenuOpen"
         :aria-label="`Konto: ${fullName}`"
         @click="accountMenu?.toggle($event)"
       >
@@ -69,8 +77,8 @@
           />
           <template v-else>{{ initials }}</template>
         </span>
-        <span class="max-w-48 truncate text-lg font-bold text-surface-0">{{ fullName }}</span>
-        <i class="pi pi-chevron-down text-xs text-surface-0" aria-hidden="true" />
+        <span class="hidden max-w-48 truncate text-lg font-bold text-surface-0 xl:inline">{{ fullName }}</span>
+        <i class="pi pi-chevron-down hidden text-xs text-surface-0 xl:inline" aria-hidden="true" />
       </button>
       <router-link
         v-else
@@ -79,14 +87,14 @@
       >
         Zaloguj
       </router-link>
-      <Menu id="account-menu" ref="accountMenu" :model="accountMenuItems" popup class="min-w-60">
-        <template #start>
-          <div class="flex flex-col gap-0.5 border-b border-surface-200 px-3 pb-3 pt-2 dark:border-surface-700">
-            <span class="text-sm font-semibold text-surface-900 dark:text-surface-0">{{ fullName }}</span>
-            <span v-if="email" class="text-xs text-surface-600 dark:text-surface-400">{{ email }}</span>
-          </div>
-        </template>
-      </Menu>
+      <Popover
+        ref="accountMenu"
+        :pt="{ content: { class: 'w-75 p-1.5!' } }"
+        @show="accountMenuOpen = true"
+        @hide="accountMenuOpen = false"
+      >
+        <AccountMenuContent @close="accountMenu?.hide()" />
+      </Popover>
     </div>
   </header>
 </template>

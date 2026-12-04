@@ -2,6 +2,8 @@
   import { useAuthorizationStore } from '@/stores/authorization';
   import NotificationsBell from '@/components/NotificationsBell.vue';
   import { useUserBadge } from '@/composables/useUserBadge';
+  import AccountSheet from '@/components/layout/AccountSheet.vue';
+  import { ref } from 'vue';
 
   /**
    * Górny pasek Library na telefonie (< md) - zastępuje globalny `TheHeader` (patrz meta `mobileModuleBar`).
@@ -17,6 +19,8 @@
 
   const authStore = useAuthorizationStore();
   const { fullName, initials, avatarUrl, showAvatarImage, onAvatarError } = useUserBadge();
+  // Awatar otwiera arkusz konta - ten sam co na stronach HomeOffice (`AppMobileTopBar`).
+  const showAccount = ref(false);
 </script>
 
 <template>
@@ -40,11 +44,13 @@
 
     <NotificationsBell v-if="authStore.isAuthenticatedOrToken" />
 
-    <router-link
+    <button
       v-if="authStore.isAuthenticatedOrToken"
-      :to="{ name: 'AccountSettings' }"
+      type="button"
       class="flex h-11 w-11 items-center justify-center"
-      :aria-label="`Ustawienia konta: ${fullName}`"
+      aria-haspopup="dialog"
+      :aria-label="`Konto: ${fullName}`"
+      @click="showAccount = true"
     >
       <span
         class="flex h-8.5 w-8.5 items-center justify-center overflow-hidden rounded-full bg-primary text-sm font-bold text-primary-contrast ring-2 ring-primary ring-offset-2 ring-offset-[#515455]"
@@ -59,7 +65,7 @@
         />
         <template v-else>{{ initials }}</template>
       </span>
-    </router-link>
+    </button>
     <router-link
       v-else
       :to="{ name: 'login' }"
@@ -67,6 +73,8 @@
     >
       Zaloguj
     </router-link>
+
+    <AccountSheet v-model:visible="showAccount" />
 
     <ProgressBar
       v-if="loading"

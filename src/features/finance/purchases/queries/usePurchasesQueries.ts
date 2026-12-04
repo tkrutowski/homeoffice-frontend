@@ -46,10 +46,11 @@ export function usePurchasesCurrentQuery(userId: MaybeRefOrGetter<number | null>
   });
 }
 
-export function usePurchasesSumToPayQuery() {
+export function usePurchasesSumToPayQuery(enabled: MaybeRefOrGetter<boolean> = true) {
   return useQuery({
     queryKey: financeKeys.purchases.sumToPay(),
     queryFn: fetchPurchasesSumToPay,
+    enabled: computed(() => toValue(enabled)),
   });
 }
 

@@ -4,10 +4,11 @@ import { fetchComputer, fetchComputers } from '@/features/device/computers/api/c
 import { deviceKeys } from '@/features/device/_shared/queryKeys';
 import { bindQueryArgs } from '@/config/bindQueryArgs';
 
-export function useComputersListQuery() {
+export function useComputersListQuery(enabled: MaybeRefOrGetter<boolean> = true) {
   return useQuery({
     queryKey: deviceKeys.computers.list(),
     queryFn: fetchComputers,
+    enabled: computed(() => toValue(enabled)),
   });
 }
 

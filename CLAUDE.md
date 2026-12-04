@@ -82,14 +82,15 @@ src/
 │   ├── admin/            # Admin vertical slices + TanStack Query (logs; no per-domain menu/storybook yet)
 │   │   ├── _shared/      # queryKeys (adminKeys)
 │   │   └── logs/         # LogsView, api/, queries/, types
+│   ├── home/             # Strona główna HomeOffice (karty modułów, „Wymaga uwagi”) - see Home below
 │   └── account/          # Ustawienia konta vertical slices + TanStack Query (no per-domain menu/storybook yet)
 │       ├── _shared/      # queryKeys
 │       ├── profile/      # ProfileSection
 │       ├── password/     # PasswordSection
 │       ├── passkeys/     # PasskeySection - WebAuthn passkey management (see WebAuthn section below)
 │       └── activity/     # ActivitySection
-├── components/           # Shared UI (buttons, dialogs, layout, home entry cards, …)
-├── views/                # Auth, Admin, Share, MainHome (not Library/Finance/Device)
+├── components/           # Shared UI (buttons, dialogs, layout/ - app shell, menu konta, …)
+├── views/                # Auth, Admin (privileges), Share (not Library/Finance/Device/home)
 ├── stores/               # Shared Pinia only (see below)
 ├── types/                # Cross-cutting types only (User, Firm, ActiveStatus, FileInfo, …)
 ├── composables/          # Cross-cutting only (e.g. useEc2Control, useAppNotifications — not module domain)
@@ -135,6 +136,12 @@ src/
   - `getTypesForLibrary()` — bookstores
   - `getTypesForFinance()` — cards, transaction categories/labels (+ firms Pinia if empty)
   - `getTypesForDevice()` — devices list, device types, computers list
+
+### App shell: `TheHeader`, menu konta, pasek na telefonie
+- `TheHeader.vue`: logo → strona główna; od `lg` linki modułów z `components/layout/appModules.ts` (`APP_MODULES`: Finanse / Biblioteka / Urządzenia → strona główna modułu, filtrowane uprawnieniami, aktywny moduł po ścieżce - `matches(path)`); dzwonek, motyw, plakietka (imię od `xl`) otwierająca `Popover` z `AccountMenuContent`
+- `components/layout/AccountMenuContent.vue` - jedna treść menu konta (przeglądarka: `Popover`; telefon: `AccountSheet` - Drawer od dołu, prop `sheet`): Ustawienia konta, Administracja (Uprawnienia, Logi - tylko `hasAccessAdmin`), Serwer (`ServerStatusRow` + `useInstanceStatus` - stan EC2 pobierany przy otwarciu menu, bez odpytywania w tle; Smartgaz tylko admin; całość tylko przy `EC2_CONTROL_ENABLED`), motyw (tylko arkusz), Wyloguj. Nie ma już `TheMenu` ani `InstanceControl`
+- Telefon: trasy z `meta.mobileAppBar` (strona główna, konto, uprawnienia, logi, 403) → `App.vue` ukrywa `TheHeader` i renderuje `AppMobileTopBar` (bez dolnej nawigacji): logo, a z `meta.mobileTitle` - „←” (`router.back()`, bez historii → strona główna) i tytuł; awatar otwiera `AccountSheet`. Widoki chowają własne `h1` poniżej `md` (tytuł jest w pasku)
+- Administracja od `md`: `features/admin/_shared/AdminSectionBar.vue` w slocie `#top` (Uprawnienia, Logi)
 
 ### Global Notifications (bell in `TheHeader`)
 - Cross-cutting "things needing attention" (e.g. Finance email proposals), shown everywhere via `NotificationsBell.vue` in `TheHeader.vue` — not gated to a single module's menu/dashboard
@@ -212,6 +219,11 @@ _shared/     queryKeys (adminKeys)
 - Kolory poziomów tylko przez `logLevelStyles.ts` (tokeny Tailwind/Prime, light + dark)
 - `.gitignore` ma regułę `logs` - wyjątek `!src/features/admin/logs/` jest potrzebny, nie usuwaj go
 
+**Home** — `features/home/` (strona główna `/`, trasa `Home`)
+- `HomeView`: powitanie (imię z `useMyProfileQuery`), `AttentionStrip` (pozycje z `useAppNotifications` z `count > 0` - jak dzwonek), siatka kart (od `lg` 3 kolumny)
+- Karty: wspólna `ModuleCard` (nagłówek = link do strony głównej modułu, slot treści, slot `actions` z `ModuleCardAction`; `locked` = brak dostępu do modułu - przyciemniona, bez treści) + `FinanceHomeCard` / `LibraryHomeCard` / `DeviceHomeCard`
+- Dane wyłącznie z istniejących zapytań modułów (te same klucze - przejście do modułu nie pobiera ich ponownie), każde z `enabled` = uprawnienie: Finanse - `usePaymentsByStatusYearQuery(ALL, rok)` → wpis mapy dla id zalogowanego → `summarizeMonthPayments` (`financeMonthSummary.ts`: tylko raty bieżącego miesiąca - opłacone / wszystkie, do zapłaty, lista nieopłaconych, po terminie na górze; rata opłacona = ma `paymentDate` jak w `UserPayments`; w płatności zamkniętej (`paymentStatus` PAID) nieopłacone raty są pomijane) + `usePurchasesSumToPayQuery`; Biblioteka - READ_NOW z bieżącego roku, `useBookStatisticsQuery`, `seriesWithNewBooks`; Urządzenia - aktywne urządzenia / komputery, wartość, ostatni zakup, `buildDeviceAlerts` + `buildComputerAlerts` (eksportowane z `useDeviceDashboard`)
+
 **Account** — `features/account/` (Ustawienia konta, `/account/settings`)
 ```
 profile/     ProfileSection (GET/PUT /v1/user/me)
@@ -220,7 +232,7 @@ passkeys/    PasskeySection - WebAuthn passkey register/list/delete (see WebAuth
 activity/    ActivitySection - last login + recent changes, read-only
 _shared/     queryKeys (accountKeys)
 ```
-- Same thin `api/` + `queryKeys` + `queries/use*Queries.ts`/`use*Mutations.ts` pattern as Library/Finance/Device, just lighter: uses the shared `TheMenu`, no per-domain Storybook fixtures yet
+- Same thin `api/` + `queryKeys` + `queries/use*Queries.ts`/`use*Mutations.ts` pattern as Library/Finance/Device, just lighter: no section bar (desktop navigation is `TheHeader`; phone: `AppMobileTopBar` with „←” + title), no per-domain Storybook fixtures yet
 
 ### Routing
 - Defined in `src/router/index.ts`
@@ -228,6 +240,7 @@ _shared/     queryKeys (accountKeys)
 - Navigation history tracked in `localStorage`
 - Feature routes import from `@/features/library|finance|device/...`
 - Admin (privileges) / Share / auth still use `@/views/...`; Admin logs: `@/features/admin/logs/...`
+- Route meta: `mobileModuleBar` / `mobileFormPage` (Library), `mobileAppBar` / `mobileTitle` (strony HomeOffice) - see App shell
 - Device home path: `/homedevice` (not under `/devices/*`)
 
 ### Type System

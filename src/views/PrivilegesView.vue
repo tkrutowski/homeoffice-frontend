@@ -3,7 +3,7 @@
   import { onMounted, ref } from 'vue';
   import { useToast } from 'primevue/usetoast';
   import type { Privilege, Role, User } from '@/types/User';
-  import TheMenu from '@/components/TheMenu.vue';
+  import AdminSectionBar from '@/features/admin/_shared/AdminSectionBar.vue';
   import MainPageShell from '@/components/layout/MainPageShell.vue';
   import OfficeButton from '@/components/OfficeButton.vue';
   import type { SelectChangeEvent } from 'primevue/select';
@@ -138,7 +138,7 @@
 <template>
   <MainPageShell>
     <template #top>
-      <TheMenu />
+      <AdminSectionBar />
     </template>
 
     <div class="card flex flex-col justify-center items-center">

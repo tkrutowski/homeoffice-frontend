@@ -70,7 +70,7 @@ function buildCategoryAggregates(devices: Device[]): CategoryAggregate[] {
     });
 }
 
-function buildDeviceAlerts(devices: Device[]): DashboardAlert[] {
+export function buildDeviceAlerts(devices: Device[]): DashboardAlert[] {
   const alerts: DashboardAlert[] = [];
 
   for (const device of devices) {
@@ -135,7 +135,7 @@ function buildDeviceAlerts(devices: Device[]): DashboardAlert[] {
   return alerts;
 }
 
-function buildComputerAlerts(computers: Computer[]): DashboardAlert[] {
+export function buildComputerAlerts(computers: Computer[]): DashboardAlert[] {
   const alerts: DashboardAlert[] = [];
 
   for (const computer of computers) {

@@ -9,9 +9,15 @@ declare module 'vue-router' {
      * własny nagłówek „←” (działa razem z `mobileModuleBar`).
      */
     mobileFormPage?: boolean;
+    /**
+     * Strona HomeOffice (strona główna, konto, administracja): na telefonie `AppMobileTopBar` zamiast `TheHeader`,
+     * bez dolnej nawigacji. Z `mobileTitle` pasek pokazuje „←” i tytuł zamiast logo.
+     */
+    mobileAppBar?: boolean;
+    mobileTitle?: string;
   }
 }
-import HomeView from '@/views/MainHomeView.vue';
+import HomeView from '@/features/home/HomeView.vue';
 import LoginView from '@/views/LoginView.vue';
 import ForgotPasswordView from '@/views/ForgotPasswordView.vue';
 import ResetPasswordView from '@/views/ResetPasswordView.vue';
@@ -73,6 +79,7 @@ const routes = [
     path: '/',
     name: 'Home',
     component: HomeView,
+    meta: { mobileAppBar: true },
   },
   {
     path: '/login',
@@ -98,6 +105,7 @@ const routes = [
     path: '/error403',
     name: 'Error403',
     component: Error403View,
+    meta: { mobileAppBar: true, mobileTitle: 'Brak dostępu' },
   },
   {
     path: '/refresh',
@@ -110,18 +118,21 @@ const routes = [
     path: '/account/settings',
     name: 'AccountSettings',
     component: AccountSettingsView,
+    meta: { mobileAppBar: true, mobileTitle: 'Ustawienia konta' },
   },
   //----------------------------------------------ADMIN--------------------------------------------
   {
     path: '/admin/privileges',
     name: 'Privileges',
     component: PrivilegesView,
+    meta: { mobileAppBar: true, mobileTitle: 'Uprawnienia' },
   },
   {
     path: '/admin/logs',
     name: 'Logs',
     // ładowane leniwie: panel logów (Tabs, TreeSelect) nie powinien puchnąć w głównym bundlu (limit precache PWA = 2 MiB)
     component: () => import('@/features/admin/logs/LogsView.vue'),
+    meta: { mobileAppBar: true, mobileTitle: 'Logi' },
   },
   //----------------------------------------------LIBRARY--------------------------------------------
   {
