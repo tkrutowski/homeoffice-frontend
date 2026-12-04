@@ -1,36 +1,36 @@
 <script setup lang="ts">
-  import MainPageShell from '@/components/layout/MainPageShell.vue';
   import { onMounted, ref } from 'vue';
-  import router from '@/router';
-  import { useRoute } from 'vue-router';
+  import { useRoute, useRouter } from 'vue-router';
   import { useToast } from 'primevue/usetoast';
-  import ProgressBar from 'primevue/progressbar';
-  import { useEc2Control, type EnsureInstanceRunningPhase } from '@/composables/useEc2Control';
+  import { useEc2Control } from '@/composables/useEc2Control';
   import { EC2_CONTROL_ENABLED, EC2_INSTANCE_ID } from '@/config/ec2';
   import { useAuthorizationStore } from '@/stores/authorization';
+  import AuthLayout from '@/features/auth/AuthLayout.vue';
+  import ServerStartProgress from '@/features/auth/ServerStartProgress.vue';
+  import type { ServerStartPhase } from '@/features/auth/serverStart';
 
+  /**
+   * Serwer niedostępny (503 z `http-common`): budzi EC2 i wraca pod `?redirectTo=`. Bez nagłówka aplikacji
+   * (meta `authPage`) - przy uśpionym serwerze dzwonek i profil i tak nie odpowiadają.
+   */
   const route = useRoute();
+  const router = useRouter();
   const toast = useToast();
   const authStore = useAuthorizationStore();
   const { ensureInstanceRunning } = useEc2Control();
 
-  type Phase = EnsureInstanceRunningPhase | 'idle';
-  const phase = ref<Phase>('idle');
+  const phase = ref<ServerStartPhase>('checking');
 
-  const phaseMessage: Record<EnsureInstanceRunningPhase, string> = {
-    checking: 'Sprawdzam serwer…',
-    starting: 'Uruchamiam serwer…',
-    waiting: 'Oczekiwanie na uruchomienie (może zająć 1–2 min)…',
-    waiting_app: 'Czekam na gotowość aplikacji…',
-  };
+  function redirectTarget(): string {
+    const value = route.query.redirectTo;
+    return typeof value === 'string' && value.startsWith('/') && !value.startsWith('//') ? value : '/';
+  }
 
   onMounted(async () => {
     if (!EC2_CONTROL_ENABLED) {
-      router.replace({ name: 'Home' });
+      void router.replace({ name: 'Home' });
       return;
     }
-
-    phase.value = 'checking';
     try {
       await ensureInstanceRunning(EC2_INSTANCE_ID, {
         onPhase: p => {
@@ -40,39 +40,27 @@
           await authStore.testPing();
         },
       });
-      const redirectTo = route.query.redirectTo as string | undefined;
-      if (redirectTo) {
-        router.replace(redirectTo);
-      } else {
-        router.replace({ name: 'Home' });
-      }
+      void router.replace(redirectTarget());
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Nie udało się uruchomić serwera.';
       toast.add({
         severity: 'error',
         summary: 'Serwer niedostępny',
-        detail: message,
+        detail: err instanceof Error ? err.message : 'Nie udało się uruchomić serwera.',
         life: 5000,
       });
-      router.replace({ name: 'Home' });
-    } finally {
-      phase.value = 'idle';
+      void router.replace({ name: 'Home' });
     }
   });
 </script>
 
 <template>
-  <MainPageShell>
-    <div class="mt-5 pt-5 text-center">
-      <h2>Uruchamianie serwera…</h2>
-      <div v-if="phase !== 'idle'" class="mt-4 mx-auto max-w-md px-4">
-        <p class="text-sm text-surface-600 dark:text-surface-400 mb-1">
-          {{ phaseMessage[phase] }}
-        </p>
-        <ProgressBar mode="indeterminate" class="w-full" />
-      </div>
+  <AuthLayout>
+    <div class="flex flex-col gap-4.5">
+      <h1 class="m-0 text-2xl font-bold text-surface-900 dark:text-surface-0 lg:text-[28px]">Chwileczkę…</h1>
+      <p class="m-0 text-[15px] text-surface-600 dark:text-surface-400">
+        Po uruchomieniu serwera wrócisz automatycznie do strony, na której byłeś.
+      </p>
+      <ServerStartProgress :phase="phase" />
     </div>
-  </MainPageShell>
+  </AuthLayout>
 </template>
-
-<style scoped></style>

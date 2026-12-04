@@ -90,7 +90,7 @@ src/
 │       ├── passkeys/     # PasskeySection - WebAuthn passkey management (see WebAuthn section below)
 │       └── activity/     # ActivitySection
 ├── components/           # Shared UI (buttons, dialogs, layout/ - app shell, menu konta, …)
-├── views/                # Reset hasła, błędy 403/503, Admin (privileges), Share (not Library/Finance/Device/home/login)
+├── views/                # Błędy 403/503, Admin (privileges), Share (not Library/Finance/Device/home/auth)
 ├── stores/               # Shared Pinia only (see below)
 ├── types/                # Cross-cutting types only (User, Firm, ActiveStatus, FileInfo, …)
 ├── composables/          # Cross-cutting only (e.g. useEc2Control, useAppNotifications — not module domain)
@@ -224,9 +224,11 @@ _shared/     queryKeys (adminKeys)
 - Karty: wspólna `ModuleCard` (nagłówek = link do strony głównej modułu, slot treści, slot `actions` z `ModuleCardAction`; `locked` = brak dostępu do modułu - przyciemniona, bez treści) + `FinanceHomeCard` / `LibraryHomeCard` / `DeviceHomeCard`
 - Dane wyłącznie z istniejących zapytań modułów (te same klucze - przejście do modułu nie pobiera ich ponownie), każde z `enabled` = uprawnienie: Finanse - `usePaymentsByStatusYearQuery(ALL, rok)` → wpis mapy dla id zalogowanego → `summarizeMonthPayments` (`financeMonthSummary.ts`: tylko raty bieżącego miesiąca - opłacone / wszystkie, do zapłaty, lista nieopłaconych, po terminie na górze; rata opłacona = ma `paymentDate` jak w `UserPayments`; w płatności zamkniętej (`paymentStatus` PAID) nieopłacone raty są pomijane) + `usePurchasesSumToPayQuery`; Biblioteka - READ_NOW z bieżącego roku, `useBookStatisticsQuery`, `seriesWithNewBooks`; Urządzenia - aktywne urządzenia / komputery, wartość, ostatni zakup, `buildDeviceAlerts` + `buildComputerAlerts` (eksportowane z `useDeviceDashboard`)
 
-**Auth** — `features/auth/` (logowanie; reset hasła i strony błędów przejdą tu w kolejnym kroku)
+**Auth** — `features/auth/` (logowanie, „Nie pamiętam hasła”, „Nowe hasło”; `views/Error503View` też używa `AuthLayout`)
 - `AuthLayout`: strona bez `TheHeader` (meta `authPage` - `App.vue` chowa nagłówek klasą, żeby `ThemeSwitcher` nadal odczytał motyw przy starcie); od `lg` panel HomeOffice po lewej (stałe tło `#515455`, jasny tekst) + formularz (do 400 px), na telefonie pasek z logo nad formularzem; przełącznik motywu, linki /privacy i /terms
 - `LoginView`: etykiety nad polami, błąd logowania (`authorizationStore.loginError`) jako `Message` nad formularzem (toast tylko przy błędzie startu serwera), Google (szerokość przycisku = kolumna, maks. 400), klucz dostępu
+- `ForgotPasswordView` / `ResetPasswordView` w `AuthLayout`; nowe hasło z `PasswordRequirements` (`features/account/password/`, warunki z `PASSWORD_RULES` w `passwordApi.ts` - te same co `PASSWORD_STRENGTH_REGEX`, odhaczane na bieżąco, po próbie zapisu niespełnione na czerwono)
+- Strony błędów (`src/views/`): 503 w `AuthLayout` (meta `authPage`, bez nagłówka - przy uśpionym serwerze dzwonek i profil nie odpowiadają) z `ServerStartProgress` i powrotem pod `?redirectTo=`; 403 w aplikacji (nagłówek / `AppMobileTopBar` zostają) z „Strona główna” i „Wstecz”
 - `ServerStartProgress` (+ typ `ServerStartPhase` w `serverStart.ts`): kroki Sprawdzam → Uruchamiam → Czekam na aplikację → Loguję z licznikiem; na logowaniu pokazywany dopiero, gdy `ensureInstanceRunning` przejdzie dalej niż `checking` (serwer był uśpiony)
 
 **Account** — `features/account/` (Ustawienia konta, `/account/settings`)
@@ -243,7 +245,7 @@ _shared/     queryKeys (accountKeys)
 - Defined in `src/router/index.ts`
 - Auth guard prevents unauthenticated access: redirects to login with `?redirect=<fullPath>` (`LoginView` wraca tam po zalogowaniu - `readRedirect` z `features/auth/authRedirect.ts`, tylko ścieżki `/…`); zalogowany na `/login` → od razu pod `redirect` / stronę główną. Historii nawigacji w `localStorage` już nie ma
 - Feature routes import from `@/features/library|finance|device/...`
-- Admin (privileges) / Share / reset hasła / błędy still use `@/views/...`; logowanie: `@/features/auth/LoginView.vue`; Admin logs: `@/features/admin/logs/...`
+- Admin (privileges) / Share / błędy still use `@/views/...`; logowanie i reset hasła: `@/features/auth/...`; Admin logs: `@/features/admin/logs/...`
 - Route meta: `mobileModuleBar` / `mobileFormPage` (Library), `mobileAppBar` / `mobileTitle` (strony HomeOffice) - see App shell
 - Device home path: `/homedevice` (not under `/devices/*`)
 

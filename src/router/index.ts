@@ -15,15 +15,15 @@ declare module 'vue-router' {
      */
     mobileAppBar?: boolean;
     mobileTitle?: string;
-    /** Strona bez logowania (logowanie, reset hasła): bez `TheHeader` - własny układ `AuthLayout`. */
+    /** Strona w układzie `AuthLayout` (logowanie, reset hasła, 503): bez `TheHeader`. */
     authPage?: boolean;
   }
 }
 import HomeView from '@/features/home/HomeView.vue';
 import LoginView from '@/features/auth/LoginView.vue';
 import { readRedirect } from '@/features/auth/authRedirect';
-import ForgotPasswordView from '@/views/ForgotPasswordView.vue';
-import ResetPasswordView from '@/views/ResetPasswordView.vue';
+import ForgotPasswordView from '@/features/auth/ForgotPasswordView.vue';
+import ResetPasswordView from '@/features/auth/ResetPasswordView.vue';
 import Error503View from '@/views/Error503View.vue';
 import Error403View from '@/views/Error403View.vue';
 import RefreshComponent from '@/components/RefreshComponent.vue';
@@ -94,16 +94,19 @@ const routes = [
     path: '/forgot-password',
     name: 'ForgotPassword',
     component: ForgotPasswordView,
+    meta: { authPage: true },
   },
   {
     path: '/reset-password',
     name: 'ResetPassword',
     component: ResetPasswordView,
+    meta: { authPage: true },
   },
   {
     path: '/error503',
     name: 'Error503',
     component: Error503View,
+    meta: { authPage: true },
   },
   {
     path: '/error403',

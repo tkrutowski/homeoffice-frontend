@@ -10,6 +10,13 @@ export interface ChangePasswordPayload {
 /** Reguła siły hasła zgodna z backendem: min. 8 znaków, min. 1 cyfra, min. 1 znak specjalny. */
 export const PASSWORD_STRENGTH_REGEX = /^(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/;
 
+/** Te same warunki co `PASSWORD_STRENGTH_REGEX`, osobno - do listy wymagań odhaczanej na bieżąco. */
+export const PASSWORD_RULES: { label: string; test: (value: string) => boolean }[] = [
+  { label: 'co najmniej 8 znaków', test: value => value.length >= 8 },
+  { label: 'cyfra', test: value => /\d/.test(value) },
+  { label: 'znak specjalny (np. ! ? #)', test: value => /[^A-Za-z0-9]/.test(value) },
+];
+
 export type PasswordErrorField = 'oldPassword' | 'newPassword' | 'generic';
 
 export interface PasswordChangeError {
