@@ -3,6 +3,7 @@
   import BookTextSearchPanel from '@/features/library/catalog/BookTextSearchPanel.vue';
   import { useBookTextSearch } from '@/features/library/catalog/useBookTextSearch';
   import { useBookSearchNavigation } from '@/features/library/catalog/useBookSearchNavigation';
+  import { useBookDetails } from '@/features/library/catalog/useBookDetails';
   import { buildCatalogExamples, type CatalogSearchContext } from '@/features/library/catalog/bookSearchMessages';
 
   /**
@@ -15,6 +16,7 @@
 
   const { text, response, loading, image, shelfHints, search, searchImage, reset } = useBookTextSearch();
   const navigation = useBookSearchNavigation();
+  const { openBookDetails } = useBookDetails();
 
   const examples = computed(() => buildCatalogExamples(props.context));
   // Pierwsze zdanie jest już w polu - jako chipy tylko alternatywy (np. pytania o cykl).
@@ -51,6 +53,7 @@
       @search-image="searchImage"
       @import-url="navigation.importBook($event, shelfHints)"
       @open-book="navigation.openBook"
+      @show-book="openBookDetails"
     />
   </div>
 </template>

@@ -24,6 +24,7 @@
     useUpdateBookMutation,
   } from '@/features/library/catalog/queries/useBooksMutations';
   import BookTextSearchPanel from '@/features/library/catalog/BookTextSearchPanel.vue';
+  import { useBookDetails } from '@/features/library/catalog/useBookDetails';
   import { useBookTextSearch } from '@/features/library/catalog/useBookTextSearch';
   import { readBookImportQuery, readReturnTo } from '@/features/library/catalog/bookImportRoute';
   import type { BookShelfHints } from '@/features/library/catalog/types';
@@ -790,6 +791,9 @@
     }
   );
 
+  /** Kandydat z wyszukiwania jest już w katalogu - karta książki (Drawer z `TheMenuLibrary`). */
+  const { openBookDetails } = useBookDetails();
+
   function openBookInLibrary(bookId: number) {
     void router.push({ name: 'Book', params: { isEdit: 'true', bookId } });
   }
@@ -962,6 +966,7 @@
           @import-url="importFromTextSearch"
           @import-link="importFromLink"
           @open-book="openBookInLibrary"
+          @show-book="openBookDetails"
         />
         <section
           v-else-if="!isEdit && importedFrom"

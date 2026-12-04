@@ -5,6 +5,8 @@
   import { useBookTextSearch } from '@/features/library/catalog/useBookTextSearch';
   import { useBookSearchNavigation } from '@/features/library/catalog/useBookSearchNavigation';
   import { useLibraryAskExamples } from '@/features/library/home/useLibraryAskExamples';
+  import { useRecentAsks } from '@/features/library/home/useRecentAsks';
+  import { useBookDetails } from '@/features/library/catalog/useBookDetails';
   import { seriesWithNewBooks, useSeriesListQuery } from '@/features/library/series/queries/useSeriesQueries';
   import { useUserbooksByStatusAndYearQuery } from '@/features/library/shelf/queries/useUserbooksQueries';
   import { ReadingStatus } from '@/features/library/shelf/types';
@@ -20,8 +22,16 @@
    */
   const visible = defineModel<boolean>('visible', { default: false });
 
-  const { text, response, loading, image, shelfHints, search, searchImage } = useBookTextSearch();
+  const { text, response, loading, image, shelfHints, search: runSearch, searchImage } = useBookTextSearch();
   const navigation = useBookSearchNavigation();
+  const { openBookDetails } = useBookDetails();
+  const { recent, remember, clear: clearRecent } = useRecentAsks();
+
+  /** Każde wysłane pytanie trafia do „Ostatnich pytań”. */
+  function search(sentence: string) {
+    remember(sentence);
+    return runSearch(sentence);
+  }
 
   // Bez tego każdy widok z menu Library pobierałby półkę i cykle tylko na zapas.
   const contextEnabled = computed(() => visible.value || response.value !== null);
@@ -125,6 +135,12 @@
     navigation.openBook(bookId);
   }
 
+  /** Wynik już jest w katalogu - karta książki zamiast formularza. */
+  async function showBook(bookId: number) {
+    await closeForNavigation();
+    openBookDetails(bookId);
+  }
+
   defineExpose({ open, openWithText, openWithDraft, openWithImage });
 </script>
 
@@ -156,12 +172,11 @@
           aria-label="Wstecz"
           @click="visible = false"
         />
-        <span class="text-xl font-semibold text-surface-900 dark:text-surface-0">Zapytaj bibliotekę</span>
+        <span class="text-xl font-semibold text-surface-900 dark:text-surface-0">
+          <span class="text-primary" aria-hidden="true">✦</span> Zapytaj bibliotekę
+        </span>
       </div>
     </template>
-    <p class="mb-3 hidden text-sm text-surface-600 md:block dark:text-surface-400">
-      Książka po tytule i autorze albo tomy cyklu - wpisz lub podyktuj.
-    </p>
     <BookTextSearchPanel
       v-model:text="text"
       compact
@@ -170,13 +185,17 @@
       :import-loading="false"
       :importing-url="null"
       :examples="examples"
-      confirm-label="Dodaj wybraną książkę do biblioteki"
+      confirm-label="Dodaj do biblioteki"
       :image="image"
       :autostart="autostart"
+      :recent="recent"
+      placeholder="Np. znajdź książki autora Remigiusz Mróz"
       @search="search"
       @search-image="searchImage"
       @import-url="importBook"
       @open-book="openBook"
+      @show-book="showBook"
+      @clear-recent="clearRecent"
     />
   </Dialog>
 </template>

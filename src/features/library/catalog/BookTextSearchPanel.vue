@@ -7,6 +7,7 @@
   import { CameraIcon, ChatBubbleLeftRightIcon, MicrophoneIcon } from '@heroicons/vue/24/outline';
   import { useSpeechRecognition } from '@/composables/useSpeechRecognition';
   import { TranslationService } from '@/service/TranslationService';
+  import { UtilsService } from '@/service/UtilsService';
   import {
     BOOK_QUERY_INTENT_LABELS,
     BOOK_SEARCH_EXAMPLES,
@@ -50,6 +51,8 @@
        * (`importLink`), pod polem jest wtedy opcja „Odczytaj przez AI”.
        */
       urlImport?: boolean;
+      /** Ostatnie pytania (najnowsze pierwsze) - pokazywane przy pustym polu, przed wyszukaniem. */
+      recent?: string[];
     }>(),
     {
       examples: () => BOOK_SEARCH_EXAMPLES,
@@ -59,6 +62,7 @@
       image: null,
       autostart: null,
       urlImport: false,
+      recent: () => [],
     }
   );
 
@@ -74,6 +78,9 @@
     searchImage: [file: File];
     /** Tylko z `urlImport`: import książki z adresu; `ai` = odczyt strony przez model AI. */
     importLink: [url: string, ai: boolean];
+    /** Wybrany kandydat jest już w katalogu (`bookId`) - pokaż jego kartę zamiast importu. */
+    showBook: [bookId: number];
+    clearRecent: [];
   }>();
 
   const busy = computed(() => props.loading || props.importLoading);
@@ -160,6 +167,12 @@
   onMounted(() => {
     if (props.autostart === 'voice' && isSpeechSupported) toggleListening();
   });
+
+  /** Najwyżej 3 przykłady - więcej tylko zasłaniało wyniki. */
+  const visibleExamples = computed(() => props.examples.slice(0, 3));
+  /** W oknie (compact) podpowiedzi i ostatnie pytania tylko przed wyszukaniem - potem miejsce dla wyników. */
+  const showStartHelp = computed(() => !props.compact || (!props.response && !props.loading));
+  const showRecent = computed(() => props.compact && showStartHelp.value && props.recent.length > 0 && !hasText.value);
 
   function useExample(example: string) {
     text.value = example;
@@ -288,6 +301,11 @@
   //
   // ZROZUMIAŁEM...
   //
+  const resultCount = computed(() => {
+    const count = props.response?.candidates.length ?? 0;
+    return `${count} ${UtilsService.pluralPl(count, 'wynik', 'wyniki', 'wyników')}`;
+  });
+
   const understood = computed<{ label: string; value: string }[]>(() => {
     const response = props.response;
     if (!response) return [];
@@ -349,8 +367,23 @@
       : 'Nic nie znaleziono. Popraw tytuł lub autora i spróbuj ponownie.';
   });
 
+  /** Wybrany kandydat jest już w katalogu - przycisk otwiera jego kartę zamiast importu. */
+  const selectedBookId = computed(() => selectedCandidate.value?.bookId ?? null);
+
+  const selectedSummary = computed(() => {
+    const candidate = selectedCandidate.value;
+    if (!candidate) return '';
+    if (candidate.series) {
+      const volume = candidate.bookInSeriesNo ? `tom ${candidate.bookInSeriesNo} cyklu` : 'cykl';
+      return `${candidate.title} · ${volume} ${candidate.series}`;
+    }
+    return candidate.authors ? `${candidate.title} · ${candidate.authors}` : candidate.title;
+  });
+
   function confirmCandidate() {
-    if (selectedCandidate.value && !busy.value) emit('importUrl', selectedCandidate.value.url);
+    if (!selectedCandidate.value || busy.value) return;
+    if (selectedBookId.value !== null) emit('showBook', selectedBookId.value);
+    else emit('importUrl', selectedCandidate.value.url);
   }
 </script>
 
@@ -479,20 +512,16 @@
           <p v-else-if="isTooLong" class="text-red-600 dark:text-red-400">
             Zapytanie może mieć najwyżej {{ BOOK_SEARCH_MAX_LENGTH }} znaków.
           </p>
-          <!-- Telefon: notka o prywatności tylko podczas dyktowania, żeby nie zabierała miejsca nad przykładami. -->
-          <p
-            v-else-if="isSpeechSupported"
-            class="text-surface-600 dark:text-surface-400"
-            :class="isListening ? '' : 'hidden md:block'"
-          >
+          <!-- Notka o prywatności tylko podczas dyktowania (poza tym w podpowiedzi mikrofonu). -->
+          <p v-else-if="isListening" class="text-surface-600 dark:text-surface-400">
             {{ SPEECH_PRIVACY_NOTE }}
           </p>
-          <!-- Wklejanie / przeciąganie dotyczy komputera - na telefonie wystarczy przycisk aparatu. -->
+          <!-- Wklejanie / przeciąganie dotyczy komputera; w oknach wystarczy podpowiedź przycisku aparatu. -->
           <p
-            v-if="image && !showEmptyError && !isTooLong"
+            v-if="image && !compact && !showEmptyError && !isTooLong && !isListening"
             class="hidden text-surface-600 md:block dark:text-surface-400"
           >
-            {{ IMAGE_HINT }}
+            Zdjęcie okładki możesz też wkleić (Ctrl+V) albo przeciągnąć tutaj.
           </p>
           <p v-if="dropMessage" role="alert" class="text-red-600 dark:text-red-400">{{ dropMessage }}</p>
           <p v-if="linkUrl" class="flex flex-wrap items-center gap-x-2 text-surface-700 dark:text-surface-200">
@@ -522,24 +551,66 @@
       </p>
       <p v-if="speechError" role="alert" class="text-sm text-red-600 dark:text-red-400">{{ speechError }}</p>
 
-      <!-- Telefon: przykłady w jednym przewijanym w bok rzędzie; od md zawijane. -->
-      <div
-        v-if="examples.length > 0"
-        class="-mx-1 mt-1 flex gap-2 overflow-x-auto px-1 pb-1 md:mx-0 md:flex-wrap md:overflow-visible md:px-0 md:pb-0"
-        role="group"
-        aria-label="Przykłady zapytań"
-      >
-        <button
-          v-for="example in examples"
-          :key="example"
-          type="button"
-          class="shrink-0 whitespace-nowrap rounded-full border border-surface-300 bg-surface-0 px-3 py-1.5 text-left text-sm md:shrink md:whitespace-normal md:py-1 text-surface-700 transition-colors hover:border-primary hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60 dark:border-surface-600 dark:bg-surface-950 dark:text-surface-200"
-          :disabled="busy"
-          @click="useExample(example)"
+      <!-- Okno: ostatnie pytania (z przeglądarki) - dotknięcie wpisuje pytanie do pola. -->
+      <section v-if="showRecent" class="mt-2 flex flex-col gap-1" aria-labelledby="recent-asks-heading">
+        <div class="flex items-center justify-between">
+          <h3
+            id="recent-asks-heading"
+            class="text-xs font-bold uppercase tracking-wide text-surface-500 dark:text-surface-400"
+          >
+            Ostatnie pytania
+          </h3>
+          <button type="button" class="text-xs font-semibold text-primary hover:underline" @click="emit('clearRecent')">
+            Wyczyść
+          </button>
+        </div>
+        <ul class="flex flex-col">
+          <li v-for="question in recent" :key="question">
+            <button
+              type="button"
+              class="flex min-h-11 w-full items-center gap-3 rounded-lg px-2 text-left text-sm text-surface-800 transition-colors hover:bg-surface-100 disabled:opacity-60 dark:text-surface-100 dark:hover:bg-surface-800"
+              :disabled="busy"
+              @click="useExample(question)"
+            >
+              <i class="pi pi-history text-surface-500 dark:text-surface-400" aria-hidden="true" />
+              <span class="min-w-0 flex-1 truncate">{{ question }}</span>
+            </button>
+          </li>
+        </ul>
+      </section>
+
+      <!-- Przykłady: w oknie na telefonie pełne wiersze, poza tym zawijane pigułki. -->
+      <section v-if="showStartHelp && visibleExamples.length > 0" class="mt-1 flex flex-col gap-1">
+        <h3 v-if="showRecent" class="text-xs font-bold uppercase tracking-wide text-surface-500 dark:text-surface-400">
+          Podpowiedzi
+        </h3>
+        <div
+          class="flex gap-2"
+          :class="
+            compact
+              ? 'max-md:flex-col md:flex-wrap'
+              : '-mx-1 overflow-x-auto px-1 pb-1 md:mx-0 md:flex-wrap md:overflow-visible md:px-0 md:pb-0'
+          "
+          role="group"
+          aria-label="Przykłady zapytań"
         >
-          {{ example }}
-        </button>
-      </div>
+          <button
+            v-for="example in visibleExamples"
+            :key="example"
+            type="button"
+            class="rounded-full border border-surface-300 bg-surface-0 px-3 py-1.5 text-left text-sm text-surface-700 transition-colors hover:border-primary hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60 md:py-1 dark:border-surface-600 dark:bg-surface-950 dark:text-surface-200"
+            :class="
+              compact
+                ? 'max-md:min-h-11 max-md:rounded-lg max-md:px-3'
+                : 'shrink-0 whitespace-nowrap md:shrink md:whitespace-normal'
+            "
+            :disabled="busy"
+            @click="useExample(example)"
+          >
+            {{ example }}
+          </button>
+        </div>
+      </section>
     </div>
 
     <div aria-live="polite" :aria-busy="loading">
@@ -559,38 +630,43 @@
       </div>
 
       <div v-else-if="response" class="mt-4 flex flex-col gap-4">
-        <!-- ZROZUMIAŁEM -->
-        <div
-          class="flex gap-3 rounded-lg border border-surface-200 bg-surface-0 p-3 dark:border-surface-700 dark:bg-surface-950"
-        >
+        <!-- ZROZUMIAŁEM: jedna linia etykiet; liczba wyników po prawej -->
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
           <img
             v-if="fromImage && image?.previewUrl"
             :src="image.previewUrl"
             alt="Przeanalizowane zdjęcie okładki"
-            class="h-28 w-20 shrink-0 rounded-sm object-cover"
+            class="h-14 w-10 shrink-0 rounded-sm object-cover"
           />
-          <div class="flex min-w-0 flex-1 flex-col gap-2">
-            <p class="text-sm font-medium text-surface-900 dark:text-surface-0">
-              {{ fromImage ? 'Odczytano ze zdjęcia:' : 'Zrozumiałem:' }}
-            </p>
-            <dl v-if="understood.length > 0" class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
-              <template v-for="row in understood" :key="row.label">
-                <dt class="text-surface-600 dark:text-surface-400">{{ row.label }}</dt>
-                <dd class="wrap-break-word min-w-0 text-surface-900 dark:text-surface-0">{{ row.value }}</dd>
-              </template>
-            </dl>
-            <p v-else class="text-sm text-surface-600 dark:text-surface-400">Brak odczytanego tytułu i autora.</p>
-            <div v-if="fromImage && response.query.title">
-              <Button
-                label="Popraw i wyszukaj tekstem"
-                icon="pi pi-pencil"
-                size="small"
-                text
-                :disabled="busy"
-                @click="correctAsText"
-              />
-            </div>
-          </div>
+          <span class="text-sm text-surface-600 dark:text-surface-400">
+            {{ fromImage ? 'Odczytano ze zdjęcia:' : 'Zrozumiałem:' }}
+          </span>
+          <ul v-if="understood.length > 0" class="flex min-w-0 flex-wrap gap-1.5">
+            <li
+              v-for="row in understood"
+              :key="row.label"
+              class="wrap-break-word max-w-full rounded-full bg-surface-100 px-2.5 py-0.5 text-sm text-surface-900 dark:bg-surface-800 dark:text-surface-0"
+              :title="row.label"
+            >
+              <span class="sr-only">{{ row.label }}: </span>{{ row.value }}
+            </li>
+          </ul>
+          <span v-else class="text-sm text-surface-600 dark:text-surface-400">brak odczytanego tytułu i autora</span>
+          <Button
+            v-if="fromImage && response.query.title"
+            label="Popraw i wyszukaj tekstem"
+            icon="pi pi-pencil"
+            size="small"
+            text
+            :disabled="busy"
+            @click="correctAsText"
+          />
+          <span
+            v-if="response.intent === 'FIND_BOOK' && response.candidates.length > 0"
+            class="ml-auto text-sm text-surface-600 dark:text-surface-400"
+          >
+            {{ resultCount }}
+          </span>
         </div>
 
         <!-- FIND_BOOK -->
@@ -610,14 +686,14 @@
                   : 'Zaznaczyłem najlepsze dopasowanie. Potwierdź je albo wybierz inną książkę.'
               }}
             </p>
-            <ul class="flex flex-col gap-2">
-              <li v-for="(candidate, index) in response.candidates" :key="index">
+            <ul class="grid grid-cols-1 gap-2 md:grid-cols-2">
+              <li v-for="(candidate, index) in response.candidates" :key="index" class="min-w-0">
                 <button
                   type="button"
-                  class="flex w-full gap-3 rounded-lg border p-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
+                  class="flex h-full w-full gap-3 rounded-lg border p-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
                   :class="
                     selectedIndex === index
-                      ? 'border-primary bg-primary-50 dark:bg-primary-950'
+                      ? 'border-primary bg-primary-50 ring-1 ring-primary dark:bg-primary-950'
                       : 'border-surface-200 bg-surface-0 hover:border-surface-400 dark:border-surface-700 dark:bg-surface-950 dark:hover:border-surface-500'
                   "
                   :aria-pressed="selectedIndex === index"
@@ -629,53 +705,69 @@
                     :src="candidate.cover"
                     alt=""
                     loading="lazy"
-                    class="h-20 w-14 shrink-0 rounded-sm object-cover"
+                    class="h-18 w-12 shrink-0 rounded-sm object-cover"
                   />
                   <span
                     v-else
-                    class="flex h-20 w-14 shrink-0 items-center justify-center rounded-sm bg-surface-200 text-surface-500 dark:bg-surface-800 dark:text-surface-400"
+                    class="flex h-18 w-12 shrink-0 items-center justify-center rounded-sm bg-surface-200 text-surface-500 dark:bg-surface-800 dark:text-surface-400"
                     aria-hidden="true"
                   >
                     <i class="pi pi-book" />
                   </span>
-                  <span class="flex min-w-0 flex-1 flex-col gap-1">
-                    <span class="wrap-break-word font-medium text-surface-900 dark:text-surface-0">
+                  <span class="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <span class="line-clamp-2 font-semibold leading-snug text-surface-900 dark:text-surface-0">
                       {{ candidate.title }}
                     </span>
-                    <span class="wrap-break-word text-sm text-surface-600 dark:text-surface-400">
+                    <span class="truncate text-sm text-surface-600 dark:text-surface-400">
                       {{ candidate.authors }}
                     </span>
-                    <span
-                      v-if="candidate.series"
-                      class="wrap-break-word text-sm text-surface-600 dark:text-surface-400"
-                    >
-                      Cykl: {{ candidate.series
-                      }}<template v-if="candidate.bookInSeriesNo">, tom {{ candidate.bookInSeriesNo }}</template>
+                    <span v-if="candidate.series" class="truncate text-sm text-surface-600 dark:text-surface-400">
+                      {{ candidate.series
+                      }}<template v-if="candidate.bookInSeriesNo"> · tom {{ candidate.bookInSeriesNo }}</template>
                     </span>
-                    <span class="flex flex-wrap items-center gap-2 text-xs text-surface-600 dark:text-surface-400">
-                      <span>Źródło: {{ getBookSourceLabel(candidate.source) }}</span>
+                    <span class="mt-auto flex flex-wrap items-center gap-1.5 pt-1 text-xs">
+                      <span
+                        v-if="candidate.bookId"
+                        class="inline-flex items-center gap-1 rounded-full bg-green-100 px-2 py-0.5 font-semibold text-green-800 dark:bg-green-900/50 dark:text-green-200"
+                      >
+                        <i class="pi pi-check text-[10px]" aria-hidden="true" />
+                        W bibliotece
+                      </span>
                       <span
                         v-if="bestMatchIndex === index"
-                        class="inline-flex items-center gap-1 rounded-md bg-primary px-2 py-0.5 font-medium text-primary-contrast"
+                        class="inline-flex items-center gap-1 rounded-full bg-primary px-2 py-0.5 font-semibold text-primary-contrast"
                       >
                         <i class="pi pi-star-fill text-[10px]" aria-hidden="true" />
-                        Najlepsze dopasowanie
+                        Najlepsze
+                      </span>
+                      <span class="text-surface-500 dark:text-surface-400">
+                        {{ getBookSourceLabel(candidate.source) }}
                       </span>
                     </span>
                   </span>
-                  <i
-                    class="pi mt-1 shrink-0"
-                    :class="
-                      selectedIndex === index
-                        ? 'pi-check-circle text-primary'
-                        : 'pi-circle text-surface-400 dark:text-surface-500'
-                    "
-                    aria-hidden="true"
-                  />
                 </button>
               </li>
             </ul>
-            <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-end">
+            <!-- Przyklejony pasek wyboru: w oknie przyklejony do dołu, w formularzu zwykły wiersz. -->
+            <div
+              class="flex flex-col gap-2 sm:flex-row sm:items-center"
+              :class="
+                compact
+                  ? 'sticky bottom-0 z-10 -mx-1 border-t border-surface-200 bg-surface-0 px-1 py-3 dark:border-surface-700 dark:bg-surface-900'
+                  : 'sm:justify-end'
+              "
+            >
+              <p
+                v-if="compact"
+                class="min-w-0 flex-1 truncate text-sm text-surface-600 dark:text-surface-400"
+                aria-live="polite"
+              >
+                <template v-if="selectedCandidate">
+                  Wybrano:
+                  <span class="font-semibold text-surface-900 dark:text-surface-0">{{ selectedSummary }}</span>
+                </template>
+                <template v-else>Wybierz książkę z listy.</template>
+              </p>
               <p
                 v-if="importLoading && selectedCandidate?.source === 'bookbeat'"
                 class="text-sm text-surface-600 dark:text-surface-400"
@@ -683,10 +775,11 @@
                 Pobieranie z BookBeat trwa dłużej (nawet do 90 s).
               </p>
               <Button
-                :label="confirmLabel"
-                icon="pi pi-download"
+                :label="selectedBookId !== null ? 'Otwórz kartę książki' : confirmLabel"
+                :icon="selectedBookId !== null ? 'pi pi-book' : 'pi pi-download'"
                 :loading="importLoading"
                 :disabled="selectedCandidate === null || busy"
+                class="max-sm:h-12"
                 @click="confirmCandidate"
               />
             </div>

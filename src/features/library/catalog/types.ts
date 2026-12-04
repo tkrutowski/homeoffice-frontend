@@ -43,6 +43,8 @@ export interface BookSearchResult {
   series: string | null;
   /** Tekst, np. "4" albo "15.5" - nie parsować. */
   bookInSeriesNo: string | null;
+  /** Id książki z katalogu o tym samym tytule i autorze; null = nie ma jej w katalogu (tylko /search/text i /search/image). */
+  bookId?: number | null;
 }
 
 export interface BookTextSearchQuery {
