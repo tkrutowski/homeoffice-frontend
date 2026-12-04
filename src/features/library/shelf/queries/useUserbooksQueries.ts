@@ -2,7 +2,6 @@ import { useQuery } from '@tanstack/vue-query';
 import { computed, toValue, type MaybeRefOrGetter } from 'vue';
 import {
   fetchBookStatistics,
-  fetchBookstoreStatistics,
   fetchUserbook,
   fetchUserbooksByBookId,
   fetchUserbooksByBookstore,
@@ -93,12 +92,5 @@ export function useBookStatisticsQuery() {
   return useQuery({
     queryKey: libraryKeys.shelf.statistics(),
     queryFn: fetchBookStatistics,
-  });
-}
-
-export function useBookstoreStatisticsQuery() {
-  return useQuery({
-    queryKey: libraryKeys.shelf.bookstoreStatistics(),
-    queryFn: fetchBookstoreStatistics,
   });
 }

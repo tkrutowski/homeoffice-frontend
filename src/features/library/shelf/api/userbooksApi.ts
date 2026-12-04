@@ -59,34 +59,6 @@ export async function fetchBookStatistics(): Promise<BookStatistic[]> {
   return response.data ?? [];
 }
 
-export async function fetchBookstoreStatistics(): Promise<Map<string, number>> {
-  const response = await httpCommon.get(`/v1/library/userbook/statistics/bookstore`);
-  const bookstoreStats = new Map<string, number>();
-
-  if (!response.data) return bookstoreStats;
-
-  if (response.data instanceof Map) {
-    response.data.forEach((value: number, key: unknown) => {
-      if (typeof key === 'object' && key && 'name' in key) {
-        bookstoreStats.set((key as { name: string }).name, value);
-      } else {
-        bookstoreStats.set(String(key), value);
-      }
-    });
-  } else {
-    Object.entries(response.data).forEach(([key, value]) => {
-      const nameMatch = key.match(/name=([^,]+)/);
-      if (nameMatch) {
-        bookstoreStats.set(nameMatch[1], value as number);
-      } else {
-        bookstoreStats.set(key, value as number);
-      }
-    });
-  }
-
-  return bookstoreStats;
-}
-
 export async function createUserbook(userbook: UserBook): Promise<void> {
   await httpCommon.post(`/v1/library/userbook`, transformUserBookDates(userbook));
 }

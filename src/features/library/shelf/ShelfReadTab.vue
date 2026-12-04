@@ -1,6 +1,7 @@
 <script setup lang="ts">
   import { computed, ref } from 'vue';
   import moment from 'moment';
+  import { useRoute } from 'vue-router';
   import noCover from '@/assets/images/no_cover.png';
   import { EditionType, ReadingStatus, type UserBook } from '@/features/library/shelf/types';
   import {
@@ -15,7 +16,14 @@
    * okładki pogrupowane po miesiącu zakończenia. Kliknięcie otwiera kartę książki (tam edycja / usuwanie).
    */
   const currentYear = new Date().getFullYear();
-  const selectedYear = ref(currentYear);
+  // `?year=2024` (np. z Statystyk) wybiera rok na wejściu.
+  const route = useRoute();
+  const yearFromQuery = Number(route.query.year);
+  const selectedYear = ref(
+    Number.isInteger(yearFromQuery) && yearFromQuery > 1900 && yearFromQuery <= currentYear
+      ? yearFromQuery
+      : currentYear
+  );
 
   const { data: statisticsData } = useBookStatisticsQuery();
   // Lata z czymkolwiek przeczytanym (ze statystyk) + zawsze bieżący, malejąco.
