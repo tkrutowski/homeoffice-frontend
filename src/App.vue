@@ -15,6 +15,9 @@
   const mobileModuleBar = computed(() => route.meta.mobileModuleBar === true);
   // Strony HomeOffice (meta `mobileAppBar`): na telefonie wspólny `AppMobileTopBar`, bez dolnej nawigacji.
   const mobileAppBar = computed(() => route.meta.mobileAppBar === true);
+  // Logowanie / reset hasła (meta `authPage`): bez nagłówka - strona ma własny układ `AuthLayout`.
+  // Ukrywamy klasą, nie `v-if`: `ThemeSwitcher` w nagłówku przy montowaniu odczytuje zapisany motyw.
+  const authPage = computed(() => route.meta.authPage === true);
   // Formularz (meta `mobileFormPage`) nie ma dolnej nawigacji - bez miejsca na nią.
   const mobileBottomNav = computed(() => mobileModuleBar.value && route.meta.mobileFormPage !== true);
 
@@ -25,7 +28,10 @@
 <template>
   <div class="flex min-h-dvh w-full flex-col">
     <Toast class="min-w-max shrink-0" />
-    <div class="shrink-0" :class="{ 'hidden md:block': mobileModuleBar || mobileAppBar }">
+    <div
+      class="shrink-0"
+      :class="{ hidden: authPage, 'hidden md:block': !authPage && (mobileModuleBar || mobileAppBar) }"
+    >
       <TheHeader />
     </div>
     <AppMobileTopBar v-if="mobileAppBar" class="shrink-0 md:hidden" />

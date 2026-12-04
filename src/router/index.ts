@@ -15,10 +15,13 @@ declare module 'vue-router' {
      */
     mobileAppBar?: boolean;
     mobileTitle?: string;
+    /** Strona bez logowania (logowanie, reset hasła): bez `TheHeader` - własny układ `AuthLayout`. */
+    authPage?: boolean;
   }
 }
 import HomeView from '@/features/home/HomeView.vue';
-import LoginView from '@/views/LoginView.vue';
+import LoginView from '@/features/auth/LoginView.vue';
+import { readRedirect } from '@/features/auth/authRedirect';
 import ForgotPasswordView from '@/views/ForgotPasswordView.vue';
 import ResetPasswordView from '@/views/ResetPasswordView.vue';
 import Error503View from '@/views/Error503View.vue';
@@ -85,6 +88,7 @@ const routes = [
     path: '/login',
     name: 'login',
     component: LoginView,
+    meta: { authPage: true },
   },
   {
     path: '/forgot-password',
@@ -405,16 +409,16 @@ router.beforeEach((to, from, next) => {
   const authStore = useAuthorizationStore();
   // Logujemy tylko path - query zawiera token resetu hasła.
   console.log('ROUTE to: ', to.path, ', from: ', from.path);
-  // Widoki resetu hasła nie trafiają do historii - po zalogowaniu goBack() nie może wrócić na formularz z tokenem.
-  if (to.path && to.name !== 'ForgotPassword' && to.name !== 'ResetPassword') {
-    const history = JSON.parse(localStorage.getItem('navigationHistory') || '[]');
-    history.push(to.path);
-    localStorage.setItem('navigationHistory', JSON.stringify(history));
+  // Zalogowany na stronie logowania - od razu tam, dokąd prowadzi `?redirect=` (albo na stronę główną).
+  if (to.name === 'login' && authStore.isAuthenticatedOrToken) {
+    next(readRedirect(to.query));
+    return;
   }
   const refreshToken = localStorage.getItem('refreshToken') || null;
   const publicRoutes = ['login', 'Error503', 'ForgotPassword', 'ResetPassword'];
   if (!publicRoutes.includes(to.name as string) && !authStore.isAuthenticated && refreshToken === null) {
-    next({ name: 'login' });
+    // Po zalogowaniu `LoginView` wraca pod ten adres (strona główna nie potrzebuje parametru).
+    next({ name: 'login', query: to.fullPath !== '/' ? { redirect: to.fullPath } : {} });
   } else {
     next();
   }
