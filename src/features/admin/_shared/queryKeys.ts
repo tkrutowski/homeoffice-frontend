@@ -11,4 +11,8 @@ export const adminKeys = {
     prefix === undefined
       ? ([...adminKeys.logs(), 'loggers'] as const)
       : ([...adminKeys.logs(), 'loggers', prefix] as const),
+
+  users: () => [...adminKeys.all, 'users'] as const,
+  userPrivileges: (userId: number) => [...adminKeys.users(), userId, 'privileges'] as const,
+  roles: () => [...adminKeys.all, 'roles'] as const,
 };

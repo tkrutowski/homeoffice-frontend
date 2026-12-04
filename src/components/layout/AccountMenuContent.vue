@@ -22,7 +22,7 @@
   const { isDark, setDark } = useTheme();
 
   const adminLinks: { label: string; icon: string; to: RouteLocationRaw }[] = [
-    { label: 'Uprawnienia', icon: 'pi-shield', to: { name: 'Privileges' } },
+    { label: 'Użytkownicy i uprawnienia', icon: 'pi-users', to: { name: 'Users' } },
     { label: 'Logi', icon: 'pi-list', to: { name: 'Logs' } },
   ];
 

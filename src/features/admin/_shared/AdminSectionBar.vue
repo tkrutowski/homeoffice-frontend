@@ -5,15 +5,18 @@
 
   /**
    * Pasek sekcji administracji (od md; jak menu sekcji Library). Na telefonie administracja jest w arkuszu konta.
-   * Uprawnienia tylko dla ROLE_ADMIN - Logi pokazują resztę zakładek także innym rolom.
+   * Użytkownicy tylko dla ROLE_ADMIN - Logi pokazują resztę zakładek także innym rolom.
    */
   const route = useRoute();
   const authStore = useAuthorizationStore();
 
-  const links = computed<{ name: string; label: string; to: RouteLocationRaw }[]>(() => [
-    ...(authStore.hasAccessAdmin ? [{ name: 'Privileges', label: 'Uprawnienia', to: { name: 'Privileges' } }] : []),
-    { name: 'Logs', label: 'Logi', to: { name: 'Logs' } },
+  const links = computed<{ names: string[]; label: string; to: RouteLocationRaw }[]>(() => [
+    ...(authStore.hasAccessAdmin
+      ? [{ names: ['Users', 'UserDetail'], label: 'Użytkownicy', to: { name: 'Users' } }]
+      : []),
+    { names: ['Logs'], label: 'Logi', to: { name: 'Logs' } },
   ]);
+  const isActive = (names: string[]) => names.includes(route.name as string);
 
   const linkClass = (active: boolean) =>
     active
@@ -33,11 +36,11 @@
     <nav aria-label="Menu administracji" class="flex min-w-0 flex-1 items-stretch">
       <router-link
         v-for="link in links"
-        :key="link.name"
+        :key="link.label"
         :to="link.to"
-        :aria-current="route.name === link.name ? 'page' : undefined"
+        :aria-current="isActive(link.names) ? 'page' : undefined"
         class="flex shrink-0 items-center whitespace-nowrap border-y-[3px] border-t-transparent px-3.5 text-[15px] transition-colors"
-        :class="linkClass(route.name === link.name)"
+        :class="linkClass(isActive(link.names))"
       >
         {{ link.label }}
       </router-link>

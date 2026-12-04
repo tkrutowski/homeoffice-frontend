@@ -9,7 +9,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Library** — books, series, authors, bookstores, reading statistics (vertical slices + TanStack Query)
 - **Device** — devices catalog, computers, dashboard (vertical slices + TanStack Query)
 - **Share** — shared data (firms, company lookup) — still Pinia + `src/views/share`
-- **Admin** — logs (vertical slice + TanStack Query in `features/admin`); privileges, audit — still Pinia + `src/views`
+- **Admin** — users & privileges, logs (vertical slices + TanStack Query in `features/admin`); audit — still Pinia
 
 ## Quick Start
 
@@ -90,7 +90,7 @@ src/
 │       ├── passkeys/     # PasskeySection - WebAuthn passkey management (see WebAuthn section below)
 │       └── activity/     # ActivitySection
 ├── components/           # Shared UI (buttons, dialogs, layout/ - app shell, menu konta, …)
-├── views/                # Błędy 403/503, Admin (privileges), Share (not Library/Finance/Device/home/auth)
+├── views/                # Błędy 403/503, Share (not Library/Finance/Device/home/auth/admin)
 ├── stores/               # Shared Pinia only (see below)
 ├── types/                # Cross-cutting types only (User, Firm, ActiveStatus, FileInfo, …)
 ├── composables/          # Cross-cutting only (e.g. useEc2Control, useAppNotifications — not module domain)
@@ -119,7 +119,7 @@ src/
 7. Form drafts: clone Query data with `cloneEntities` helpers (readonly → mutable; dates / `Map`)
 
 **Shared Pinia (keep here):**
-- `authorization.ts`, `users.ts`, `firms.ts`, `files.ts`, `audit.ts`, `companyLookup.ts`
+- `authorization.ts`, `users.ts` (only light `userNames` / `loggedUserName` for modules - admin user management lives in `features/admin/users`), `firms.ts`, `files.ts`, `audit.ts`, `companyLookup.ts`
 - Stores get `router` via Pinia plugin in `main.ts`
 - **Do not** add new domain server-state stores under `src/stores/` for Library/Finance/Device
 
@@ -139,9 +139,9 @@ src/
 
 ### App shell: `TheHeader`, menu konta, pasek na telefonie
 - `TheHeader.vue`: logo → strona główna; od `lg` linki modułów z `components/layout/appModules.ts` (`APP_MODULES`: Finanse / Biblioteka / Urządzenia → strona główna modułu, filtrowane uprawnieniami, aktywny moduł po ścieżce - `matches(path)`); dzwonek, motyw, plakietka (imię od `xl`) otwierająca `Popover` z `AccountMenuContent`
-- `components/layout/AccountMenuContent.vue` - jedna treść menu konta (przeglądarka: `Popover`; telefon: `AccountSheet` - Drawer od dołu, prop `sheet`): Ustawienia konta, Administracja (Uprawnienia, Logi - tylko `hasAccessAdmin`), Serwer (`ServerStatusRow` + `useInstanceStatus` - stan EC2 pobierany przy otwarciu menu, bez odpytywania w tle; Smartgaz tylko admin; całość tylko przy `EC2_CONTROL_ENABLED`), motyw (tylko arkusz), Wyloguj. Nie ma już `TheMenu` ani `InstanceControl`
+- `components/layout/AccountMenuContent.vue` - jedna treść menu konta (przeglądarka: `Popover`; telefon: `AccountSheet` - Drawer od dołu, prop `sheet`): Ustawienia konta, Administracja (Użytkownicy i uprawnienia, Logi - tylko `hasAccessAdmin`), Serwer (`ServerStatusRow` + `useInstanceStatus` - stan EC2 pobierany przy otwarciu menu, bez odpytywania w tle; Smartgaz tylko admin; całość tylko przy `EC2_CONTROL_ENABLED`), motyw (tylko arkusz), Wyloguj. Nie ma już `TheMenu` ani `InstanceControl`
 - Telefon: trasy z `meta.mobileAppBar` (strona główna, konto, uprawnienia, logi, 403) → `App.vue` ukrywa `TheHeader` i renderuje `AppMobileTopBar` (bez dolnej nawigacji): logo, a z `meta.mobileTitle` - „←” (`router.back()`, bez historii → strona główna) i tytuł; awatar otwiera `AccountSheet`. Widoki chowają własne `h1` poniżej `md` (tytuł jest w pasku)
-- Administracja od `md`: `features/admin/_shared/AdminSectionBar.vue` w slocie `#top` (Uprawnienia, Logi)
+- Administracja od `md`: `features/admin/_shared/AdminSectionBar.vue` w slocie `#top` (Użytkownicy - też dla `UserDetail`, Logi)
 
 ### Global Notifications (bell in `TheHeader`)
 - Cross-cutting "things needing attention" (e.g. Finance email proposals), shown everywhere via `NotificationsBell.vue` in `TheHeader.vue` — not gated to a single module's menu/dashboard
@@ -206,12 +206,17 @@ _shared/     TheMenuDevice, queryKeys, cloneEntities, storybook/
 - Files upload/download: shared `useFilesStore` + `FileUploadDialog` (not Device Query)
 - Dashboard recent changes: shared `useAuditStore` (lists from Query; audit fetch from Pinia)
 
-**Admin** — `features/admin/` (`/admin/logs`, zakładki `?tab=history|live|levels`)
+**Admin** — `features/admin/` (`/admin/users`, `/admin/users/:id`, `/admin/logs` z zakładkami `?tab=history|live|levels`)
 ```
+users/       UsersView (lista + konto, jak Autorzy), UserList, UserDetail, UserPrivileges, UserDialog, UserAvatar,
+             api/usersApi, queries/, types, privileges.ts (ROLE_CATALOG, poziomy), userStatus.ts
 logs/        LogsView (Tabs), api/{logsApi,liveLogsApi,logLevelsApi}, queries/, composables/useLiveLogs, types, logLevelStyles
   components/  LogsHistoryTab, LogsLiveTab, LogLevelsTab (tylko ROLE_ADMIN), LogsTable (wspólny DataTable), LogLevelFilter, LogLevelTag
-_shared/     queryKeys (adminKeys)
+_shared/     queryKeys (adminKeys), AdminSectionBar
 ```
+- **Użytkownicy** (ROLE_ADMIN, `features/admin/users`): konta zakłada tylko administrator - `UserDialog` bez hasła, z podpowiedzią loginu (`suggestUsername`), wykrywaniem zajętego loginu / e-maila na żywo (z „Pokaż konto”), „Uprawnienia jak u …” (`copyPrivileges` - kolejne wywołania, backend nie ma jednego endpointu) i zaznaczonym „Wyślij zaproszenie” (`POST /v1/user?sendInvitation=true`). Stan konta (`userStatus`): wyłączone (`enabled=false`) > zablokowane (`notLocked=false`) > zaproszony (brak `lastLoginDate`) > aktywne. Zaproszony: ramka z datami z `invitationSentAt` / `invitationExpiresAt` (także „link wygasł”) i „Wyślij zaproszenie ponownie”; aktywny: „Wyślij link do zmiany hasła” - oba `POST /v1/user/{id}/password-setup-link` (backend sam wybiera zaproszenie 72 h / nowe hasło 24 h). Logowanie: ostatnio, `googleLinked`, `passkeyCount` (tylko z listy `GET /v1/user`). Własnego konta nie da się wyłączyć, zablokować, usunąć ani odebrać sobie roli Administratora. Usunięcie konta z danymi w modułach → 423 z komunikatem backendu (podpowiada wyłączenie)
+- **Gotcha:** `PUT /v1/user/update/lock/{id}?lock=` ustawia w backendzie `notLocked` - blokada to `lock=false` (`setUserLocked` odwraca)
+- **Uprawnienia (wariant A)**: role z `GET /v1/user/role` pogrupowane wg `privileges.ts` (polskie nazwy, grupa, opis; nieznana rola → „Inne”); rola = `ToggleSwitch` (`POST` / `DELETE /v1/user/role?userID&roleID`), a dla ról z poziomami trzy `SelectButton` Odczyt / Zapis / Usuwanie: Brak · Własne (`READ`) · Wszystkie (`READ_ALL`) - `toLevel` / `fromLevel`, zapis od razu (`PUT /v1/user/role`, optymistycznie w cache). Nowa rola ma w backendzie poziomy `NULL`, więc `useAddUserRoleMutation` od razu ustawia „Własne” we wszystkich kolumnach. Zaznaczony poziom ma kolor primary przez `pt` (`[&.p-togglebutton-checked]:before:bg-primary!`)
 - Kontrakt backendu: `homeoffice-backend/docs/LOGGING.md`. Historia: `{entries, truncated}`, zakres ≤ 7 dni (waliduj przed wysłaniem - backend błędy bindowania mapuje na 500), `to` wyłącznie
 - Podgląd na żywo to **nie** `useQuery`: `useLiveLogs` = pętla `setTimeout` + kursor `after` + `AbortController`; dotyczy tylko instancji, z którą połączony jest frontend
 - Poziomy loggerów: nadpisania wygasają po TTL (odliczanie po stronie UI), `DELETE` 404 = już przywrócone
@@ -245,7 +250,7 @@ _shared/     queryKeys (accountKeys)
 - Defined in `src/router/index.ts`
 - Auth guard prevents unauthenticated access: redirects to login with `?redirect=<fullPath>` (`LoginView` wraca tam po zalogowaniu - `readRedirect` z `features/auth/authRedirect.ts`, tylko ścieżki `/…`); zalogowany na `/login` → od razu pod `redirect` / stronę główną. Historii nawigacji w `localStorage` już nie ma
 - Feature routes import from `@/features/library|finance|device/...`
-- Admin (privileges) / Share / błędy still use `@/views/...`; logowanie i reset hasła: `@/features/auth/...`; Admin logs: `@/features/admin/logs/...`
+- Share / błędy still use `@/views/...`; Admin users: `@/features/admin/users/UsersView.vue` (`/admin/privileges` → redirect); logowanie i reset hasła: `@/features/auth/...`; Admin logs: `@/features/admin/logs/...`
 - Route meta: `mobileModuleBar` / `mobileFormPage` (Library), `mobileAppBar` / `mobileTitle` (strony HomeOffice) - see App shell
 - Device home path: `/homedevice` (not under `/devices/*`)
 
@@ -284,6 +289,7 @@ _shared/     queryKeys (accountKeys)
 ### Theme System
 - **Switcher component** (`ThemeSwitcher.vue`) applies class `dark` or `light` to `<html>`
 - Tailwind 4: `@custom-variant dark` in `src/assets/tailwind.css` (selector `[class="dark"]`; config via CSS, no `tailwind.config.js`) activates `dark:` variants
+- **Gotcha (`dark:` + pseudo-element):** `@custom-variant dark` = `&:where(...)`, so `dark:` inside a rule whose selector ends in `::before` / `::after` produces an invalid selector and is silently dropped (seen: checked `SelectButton` white-on-white in dark mode). Put the variants on the element instead: `.x { @apply before:bg-… dark:before:bg-…; }` (see `assets/primevue/togglebutton.css`)
 - Scoped `<style>` with `@apply` needs `@reference "<relative path>/assets/tailwind.css";` as its first line (Tailwind 4); `tailwindcss-primeui` is loaded via `@plugin` in `tailwind.css`; PostCSS uses only `@tailwindcss/postcss`
 - **`TheHeader.vue` exception:** its own background is hardcoded dark (`#515455`) regardless of theme — content placed directly in the header (e.g. `NotificationsBell`, `ThemeSwitcher`) must use fixed light-on-dark colors (e.g. `text-surface-0`, `text-primary`), not theme-relative `dark:` pairs, or it goes invisible in light mode
 
@@ -372,5 +378,5 @@ These rules in `.cursor/rules/` enforce project-specific practices:
 - Version: 3.18.0 (see `package.json`)
 - No unit/e2e test framework in app code; Storybook is the component catalog (not a full test suite)
 - Do **not** reintroduce Pinia server-state for Library / Finance / Device; do **not** leave compatibility shims in `src/types` or `src/stores` for moved modules
-- Share and Admin (except `features/admin/logs`) are **not** on TanStack Query yet — do not migrate them unless explicitly asked
+- Share and audit are **not** on TanStack Query yet — do not migrate them unless explicitly asked
 - Router may log navigations (`console.log('ROUTE to: '...)`) — safe to remove if noise

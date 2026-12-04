@@ -61,7 +61,7 @@ import SeriesView from '@/features/library/series/SeriesView.vue';
 import StatisticsView from '@/features/library/shelf/StatisticsView.vue';
 
 //ADMIN
-import PrivilegesView from '@/views/PrivilegesView.vue';
+import UsersView from '@/features/admin/users/UsersView.vue';
 
 //DEVICE
 import DevicesHomeView from '@/features/device/home/DeviceHomeView.vue';
@@ -128,11 +128,24 @@ const routes = [
     meta: { mobileAppBar: true, mobileTitle: 'Ustawienia konta' },
   },
   //----------------------------------------------ADMIN--------------------------------------------
+  // Uprawnienia są na stronie użytkownika - stary adres prowadzi do listy.
   {
     path: '/admin/privileges',
     name: 'Privileges',
-    component: PrivilegesView,
-    meta: { mobileAppBar: true, mobileTitle: 'Uprawnienia' },
+    redirect: { name: 'Users' },
+  },
+  {
+    path: '/admin/users',
+    name: 'Users',
+    component: UsersView,
+    meta: { mobileAppBar: true, mobileTitle: 'Użytkownicy' },
+  },
+  {
+    path: '/admin/users/:id',
+    name: 'UserDetail',
+    component: UsersView,
+    props: true,
+    meta: { mobileAppBar: true, mobileTitle: 'Użytkownik' },
   },
   {
     path: '/admin/logs',
