@@ -3,10 +3,13 @@
   import SeriesVolumeItem from '@/features/library/catalog/SeriesVolumeItem.vue';
   import { buildSeriesSentence, getSeriesStatusMessage } from '@/features/library/catalog/bookSearchMessages';
   import type { BookQueryIntent, SeriesAnswer } from '@/features/library/catalog/types';
+  import { UtilsService } from '@/service/UtilsService';
 
   const props = defineProps<{
     intent: BookQueryIntent;
     answer: SeriesAnswer;
+    /** Bez nagłówka „Cykl: …” (okno asystenta ma nazwę cyklu w nagłówku). */
+    hideTitle?: boolean;
     /** Trwa żądanie (wyszukiwanie albo import) - akcje zablokowane. */
     busy?: boolean;
     importingUrl?: string | null;
@@ -30,6 +33,13 @@
     props.answer.lastRead?.status === 'READING' ? 'Teraz czytasz' : 'Ostatnio przeczytana'
   );
 
+  const volumesSummary = computed(() => {
+    const count = props.answer.volumes.length;
+    const noun = UtilsService.pluralPl(count, 'tom', 'tomy', 'tomów');
+    if (props.intent !== 'SERIES_UNREAD') return `${count} ${noun}`;
+    return `${count} ${UtilsService.pluralPl(count, 'nieprzeczytany', 'nieprzeczytane', 'nieprzeczytanych')} ${noun}`;
+  });
+
   function askForOption(option: string) {
     emit('ask', buildSeriesSentence(props.intent, option));
   }
@@ -41,7 +51,10 @@
 
 <template>
   <section class="flex flex-col gap-3" aria-label="Wynik dla cyklu">
-    <h3 v-if="answer.title" class="wrap-break-word text-base font-medium text-surface-900 dark:text-surface-0">
+    <h3
+      v-if="answer.title && !hideTitle"
+      class="wrap-break-word text-base font-medium text-surface-900 dark:text-surface-0"
+    >
       Cykl: {{ answer.title }}
     </h3>
 
@@ -93,8 +106,8 @@
         <SeriesVolumeItem
           v-if="answer.next"
           :volume="answer.next"
-          caption="Następna"
-          highlighted
+          caption="Następny"
+          variant="hero"
           :busy="busy"
           :importing-url="importingUrl"
           @import-url="emit('importUrl', $event)"
@@ -119,7 +132,10 @@
           {{ intent === 'SERIES_UNREAD' ? 'Wszystkie tomy przeczytane.' : 'Nie znaleziono tomów tego cyklu.' }}
         </p>
         <!-- Kolejność z backendu; numery bywają zduplikowane, więc kluczem jest indeks. -->
-        <ul v-else class="flex flex-col gap-2">
+        <p v-if="answer.volumes.length > 0" class="text-sm text-surface-600 dark:text-surface-400">
+          {{ volumesSummary }}
+        </p>
+        <ul v-if="answer.volumes.length > 0" class="flex flex-col divide-y divide-surface-200 dark:divide-surface-800">
           <li v-for="(volume, index) in answer.volumes" :key="index">
             <SeriesVolumeItem
               :volume="volume"

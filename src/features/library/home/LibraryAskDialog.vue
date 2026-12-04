@@ -130,11 +130,6 @@
     navigation.importBook(url, shelfHints.value);
   }
 
-  async function openBook(bookId: number) {
-    await closeForNavigation();
-    navigation.openBook(bookId);
-  }
-
   /** Wynik już jest w katalogu - karta książki zamiast formularza. */
   async function showBook(bookId: number) {
     await closeForNavigation();
@@ -193,7 +188,6 @@
       @search="search"
       @search-image="searchImage"
       @import-url="importBook"
-      @open-book="openBook"
       @show-book="showBook"
       @clear-recent="clearRecent"
     />

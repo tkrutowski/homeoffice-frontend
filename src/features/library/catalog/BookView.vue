@@ -791,15 +791,11 @@
     }
   );
 
-  /** Kandydat z wyszukiwania jest już w katalogu - karta książki (Drawer z `TheMenuLibrary`). */
+  /** Wynik wyszukiwania (kandydat albo tom cyklu) jest już w katalogu - karta książki (Drawer z `TheMenuLibrary`). */
   const { openBookDetails } = useBookDetails();
 
-  function openBookInLibrary(bookId: number) {
-    void router.push({ name: 'Book', params: { isEdit: 'true', bookId } });
-  }
-
-  // Ten sam komponent obsługuje „nową” i „edycję”: przejście między nimi (np. „Otwórz w bibliotece”
-  // przy tomie cyklu, „wstecz” w przeglądarce) nie montuje widoku ponownie, więc `onMounted` nie wystarcza.
+  // Ten sam komponent obsługuje „nową” i „edycję”: przejście między nimi (np. przejście z listy
+  // do edycji, „wstecz” w przeglądarce) nie montuje widoku ponownie, więc `onMounted` nie wystarcza.
   watch(
     () => [route.params.isEdit, route.params.bookId],
     () => {
@@ -965,7 +961,6 @@
           @search-image="searchBookByImage"
           @import-url="importFromTextSearch"
           @import-link="importFromLink"
-          @open-book="openBookInLibrary"
           @show-book="openBookDetails"
         />
         <section

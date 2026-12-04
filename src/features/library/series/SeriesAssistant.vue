@@ -5,7 +5,10 @@
   import type { BookQueryIntent } from '@/features/library/catalog/types';
   import type { Series } from '@/features/library/shelf/types';
 
-  /** Pasek asystenta AI nad tomami wybranego cyklu: szybkie pytania bez pisania + okno z wyszukiwaniem zdaniem. */
+  /**
+   * Pasek „✦ Zapytaj o cykl” na stronie cyklu: trzy szybkie pytania otwierają okno asystenta na właściwej zakładce
+   * (okno pamięta odpowiedzi, własne pytanie jest w oknie). Bez adresu lubimyczytac.pl - samo otwarcie okna.
+   */
   const props = defineProps<{
     series: Series;
   }>();
@@ -15,12 +18,11 @@
 
   const hasSupportedSource = computed(() => hasSupportedSeriesSource(props.series));
   const loading = computed(() => dialogRef.value?.loading ?? false);
-  const hasResponse = computed(() => !!dialogRef.value?.response);
 
-  const quickQuestions: { intent: BookQueryIntent; label: string; icon: string }[] = [
-    { intent: 'SERIES_NEXT', label: 'Następny tom', icon: 'pi pi-forward' },
-    { intent: 'SERIES_UNREAD', label: 'Nieprzeczytane', icon: 'pi pi-eye-slash' },
-    { intent: 'SERIES_ALL', label: 'Wszystkie tomy', icon: 'pi pi-list' },
+  const quickQuestions: { intent: BookQueryIntent; label: string }[] = [
+    { intent: 'SERIES_NEXT', label: 'Następny tom' },
+    { intent: 'SERIES_UNREAD', label: 'Nieprzeczytane' },
+    { intent: 'SERIES_ALL', label: 'Wszystkie tomy' },
   ];
 
   watch(
@@ -32,45 +34,31 @@
 </script>
 
 <template>
-  <div
-    class="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-surface-200 bg-surface-0 p-3 dark:border-surface-700 dark:bg-surface-900"
-    role="group"
-    aria-label="Asystent AI dla cyklu"
-  >
-    <span class="mr-1 flex items-center gap-2 text-sm font-medium text-surface-700 dark:text-surface-200">
-      <i class="pi pi-sparkles text-primary" aria-hidden="true" />
-      Zapytaj asystenta:
+  <div class="mb-4 flex flex-wrap items-center gap-2" role="group" aria-label="Zapytaj o cykl">
+    <span class="mr-1 text-sm font-semibold text-surface-700 dark:text-surface-200">
+      <span class="text-primary" aria-hidden="true">✦</span> Zapytaj o cykl
     </span>
+    <template v-if="hasSupportedSource">
+      <Button
+        v-for="question in quickQuestions"
+        :key="question.intent"
+        :label="question.label"
+        size="small"
+        outlined
+        rounded
+        :disabled="loading"
+        @click="dialogRef?.askAbout(question.intent)"
+      />
+    </template>
     <Button
-      v-for="question in quickQuestions"
-      :key="question.intent"
-      :label="question.label"
-      :icon="question.icon"
+      v-else
+      label="Zadaj pytanie"
       size="small"
       outlined
-      :disabled="loading || !hasSupportedSource"
-      @click="dialogRef?.askAbout(question.intent)"
-    />
-    <Button
-      label="Własne pytanie…"
-      icon="pi pi-comment"
-      size="small"
-      text
-      :disabled="loading"
+      rounded
+      title="Szybkie pytania wymagają adresu cyklu z lubimyczytac.pl"
       @click="dialogVisible = true"
     />
-    <Button
-      v-if="hasResponse && !dialogVisible"
-      label="Pokaż ostatnią odpowiedź"
-      icon="pi pi-history"
-      size="small"
-      text
-      severity="secondary"
-      @click="dialogVisible = true"
-    />
-    <p v-if="!hasSupportedSource" class="w-full text-sm text-surface-600 dark:text-surface-400">
-      Szybkie pytania wymagają adresu cyklu z lubimyczytac.pl - dodaj go w edycji cyklu.
-    </p>
   </div>
 
   <SeriesAssistantDialog ref="dialogRef" v-model:visible="dialogVisible" :series="series" />

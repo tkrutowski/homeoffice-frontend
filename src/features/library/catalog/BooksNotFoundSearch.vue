@@ -52,7 +52,6 @@
       @search="search"
       @search-image="searchImage"
       @import-url="navigation.importBook($event, shelfHints)"
-      @open-book="navigation.openBook"
       @show-book="openBookDetails"
     />
   </div>

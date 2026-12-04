@@ -53,6 +53,11 @@
       urlImport?: boolean;
       /** Ostatnie pytania (najnowsze pierwsze) - pokazywane przy pustym polu, przed wyszukaniem. */
       recent?: string[];
+      /**
+       * Która część panelu: `input` - samo pole (wynik pokazuje rodzic), `results` - same wyniki
+       * (np. odpowiedź na własne pytanie w oknie asystenta cyklu), `all` - całość.
+       */
+      part?: 'all' | 'input' | 'results';
     }>(),
     {
       examples: () => BOOK_SEARCH_EXAMPLES,
@@ -63,6 +68,7 @@
       autostart: null,
       urlImport: false,
       recent: () => [],
+      part: 'all',
     }
   );
 
@@ -74,11 +80,10 @@
   const emit = defineEmits<{
     search: [text: string];
     importUrl: [url: string];
-    openBook: [bookId: number];
     searchImage: [file: File];
     /** Tylko z `urlImport`: import książki z adresu; `ai` = odczyt strony przez model AI. */
     importLink: [url: string, ai: boolean];
-    /** Wybrany kandydat jest już w katalogu (`bookId`) - pokaż jego kartę zamiast importu. */
+    /** Książka jest już w katalogu (kandydat z `bookId` albo tom cyklu) - pokaż jej kartę zamiast importu. */
     showBook: [bookId: number];
     clearRecent: [];
   }>();
@@ -406,6 +411,7 @@
     "
   >
     <div
+      v-if="part !== 'results'"
       class="relative flex flex-col gap-2"
       @paste="onPaste"
       @dragenter="onDragEnter"
@@ -422,7 +428,10 @@
         <CameraIcon class="h-5 w-5" />
         {{ busy ? 'Poczekaj na zakończenie wyszukiwania…' : 'Upuść zdjęcie okładki' }}
       </div>
-      <label class="sr-only text-sm text-surface-600 md:not-sr-only dark:text-surface-400" :for="inputId"
+      <label
+        class="sr-only text-sm text-surface-600 dark:text-surface-400"
+        :class="{ 'md:not-sr-only': !compact }"
+        :for="inputId"
         >Zapytanie</label
       >
       <div
@@ -613,7 +622,7 @@
       </section>
     </div>
 
-    <div aria-live="polite" :aria-busy="loading">
+    <div v-if="part !== 'input'" aria-live="polite" :aria-busy="loading">
       <div v-if="loading" class="mt-4 flex items-center gap-3 text-sm text-surface-600 dark:text-surface-400">
         <img
           v-if="image?.loading && image.previewUrl"
@@ -796,7 +805,7 @@
             :importing-url="importingUrl"
             @ask="ask"
             @import-url="emit('importUrl', $event)"
-            @open-book="emit('openBook', $event)"
+            @open-book="emit('showBook', $event)"
           />
           <p v-else role="status" class="text-sm text-surface-700 dark:text-surface-200">
             Nie udało się odczytać odpowiedzi dla cyklu. Spróbuj ponownie.

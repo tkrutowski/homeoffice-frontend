@@ -3,22 +3,17 @@
   import { useRouter } from 'vue-router';
   import { useToast } from 'primevue/usetoast';
   import noCover from '@/assets/images/no_cover.png';
-  import type { Book } from '@/features/library/catalog/types';
   import type { Series, SeriesNewVolume } from '@/features/library/series/types';
-  import { useBooksInSeriesQuery } from '@/features/library/catalog/queries/useBooksQueries';
-  import { useSeriesNewVolumesQuery } from '@/features/library/series/queries/useSeriesQueries';
+  import { useSeriesVolumeItems, type SeriesVolumeListItem } from '@/features/library/series/useSeriesVolumeItems';
   import { useDismissSeriesNewVolumeMutation } from '@/features/library/series/queries/useSeriesMutations';
   import { useBookDetails } from '@/features/library/catalog/useBookDetails';
   import { bookImportLocation } from '@/features/library/catalog/bookImportRoute';
   import ReadNowActions from '@/features/library/shelf/ReadNowActions.vue';
   import { UtilsService } from '@/service/UtilsService';
   import {
-    compareVolumeNo,
     VOLUME_STATE_BADGE,
     VOLUME_STATE_LABELS,
     VOLUME_STATE_SEGMENT,
-    volumeState,
-    type VolumeState,
   } from '@/features/library/series/seriesVolumes';
 
   /**
@@ -35,55 +30,9 @@
   const { openBookDetails, closeForNavigation } = useBookDetails();
 
   const seriesId = computed(() => props.series.id);
-  const { data: booksData, isLoading } = useBooksInSeriesQuery(seriesId);
-  const { data: newVolumesData } = useSeriesNewVolumesQuery(seriesId);
 
-  type Item =
-    | { key: string; state: VolumeState; no: string; title: string; cover: string | null; book: Book; volume?: never }
-    | {
-        key: string;
-        state: 'new';
-        no: string;
-        title: string;
-        cover: string | null;
-        volume: SeriesNewVolume;
-        book?: never;
-      };
-
-  const items = computed<Item[]>(() => {
-    const books: Item[] = (booksData.value ?? []).map(book => ({
-      key: `b${book.id}`,
-      state: volumeState(book),
-      no: book.bookInSeriesNo ?? '',
-      title: book.title,
-      cover: book.cover || null,
-      book,
-    }));
-    const fresh: Item[] = (newVolumesData.value ?? []).map(volume => ({
-      key: `n${volume.id}`,
-      state: 'new' as const,
-      no: volume.bookInSeriesNo ?? '',
-      title: volume.title,
-      cover: volume.cover,
-      volume,
-    }));
-    return [...books, ...fresh].sort((a, b) => compareVolumeNo(a.no, b.no) || a.title.localeCompare(b.title, 'pl'));
-  });
-
-  const readCount = computed(() => items.value.filter(item => item.state === 'read').length);
-  const inCatalogCount = computed(() => items.value.filter(item => item.state !== 'new').length);
-  const newCount = computed(() => items.value.length - inCatalogCount.value);
-  const progressLabel = computed(() => {
-    const parts = [`przeczytane ${readCount.value} z ${inCatalogCount.value}`];
-    const reading = items.value.filter(item => item.state === 'reading');
-    if (reading.length) parts.push(`czytasz ${reading.map(item => `tom ${item.no || '?'}`).join(', ')}`);
-    if (newCount.value) {
-      parts.push(
-        `${newCount.value} ${UtilsService.pluralPl(newCount.value, 'nowy', 'nowe', 'nowych')} spoza biblioteki`
-      );
-    }
-    return parts.join(' · ');
-  });
+  type Item = SeriesVolumeListItem;
+  const { items, progressLabel, isLoading } = useSeriesVolumeItems(seriesId);
 
   //
   // AKCJE

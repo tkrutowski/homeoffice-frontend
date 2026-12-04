@@ -1,11 +1,11 @@
 import { useRoute, useRouter } from 'vue-router';
-import { bookEditLocation, bookImportLocation } from '@/features/library/catalog/bookImportRoute';
+import { bookImportLocation } from '@/features/library/catalog/bookImportRoute';
 import type { BookShelfHints } from '@/features/library/catalog/types';
 
 /**
- * Akcje z wyników wyszukiwania zdaniem poza formularzem książki (widok cykli, półka, strona główna):
- * import przenosi do „Nowej książki”, otwarcie - do edycji. Oba z `returnTo` = bieżąca strona,
- * więc „Wróć” i zapis w formularzu wracają tutaj zamiast na listę książek.
+ * Import z wyników wyszukiwania zdaniem poza formularzem książki (cykle, półka, tablica, katalog): przejście
+ * do „Nowej książki” z `returnTo` = bieżąca strona, więc „Wróć” i zapis wracają tutaj zamiast na listę książek.
+ * Książki, które już są w katalogu, otwierają kartę książki (`useBookDetails`), nie formularz.
  */
 export function useBookSearchNavigation() {
   const router = useRouter();
@@ -15,9 +15,5 @@ export function useBookSearchNavigation() {
     void router.push(bookImportLocation(url, hints, route.fullPath));
   }
 
-  function openBook(bookId: number) {
-    void router.push(bookEditLocation(bookId, route.fullPath));
-  }
-
-  return { importBook, openBook };
+  return { importBook };
 }

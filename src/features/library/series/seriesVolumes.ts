@@ -1,4 +1,4 @@
-import type { Book } from '@/features/library/catalog/types';
+import type { Book, SeriesVolume } from '@/features/library/catalog/types';
 import type { Series } from '@/features/library/series/types';
 import { ReadingStatus } from '@/features/library/shelf/types';
 
@@ -10,6 +10,14 @@ export function volumeState(book: Book): VolumeState {
   if (book.shelfStatus === ReadingStatus.READ_NOW) return 'reading';
   if (book.shelfStatus === ReadingStatus.NOT_READ) return 'onShelf';
   return 'catalog';
+}
+
+/** Stan tomu z odpowiedzi asystenta (`SeriesVolume.status` + `bookId`) w tej samej skali co lista cyklu. */
+export function answerVolumeState(volume: SeriesVolume): VolumeState {
+  if (volume.status === 'READ') return 'read';
+  if (volume.status === 'READING') return 'reading';
+  if (volume.status === 'ON_SHELF') return 'onShelf';
+  return volume.bookId !== null ? 'catalog' : 'new';
 }
 
 export const VOLUME_STATE_LABELS: Record<VolumeState, string> = {
