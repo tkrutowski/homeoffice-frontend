@@ -1,229 +1,303 @@
 <script setup lang="ts">
+  import { computed, ref } from 'vue';
+  import type { MenuItem } from 'primevue/menuitem';
+  import { useToast } from 'primevue/usetoast';
   import TheMenuLibrary from '@/features/library/_shared/TheMenuLibrary.vue';
   import MainPageShell from '@/components/layout/MainPageShell.vue';
-  import ConfirmationDialog from '@/components/ConfirmationDialog.vue';
-  import AddDialog from '@/components/AddDialog.vue';
-  import OfficeIconButton from '@/components/OfficeIconButton.vue';
+  import BookstoreDialog from '@/features/library/bookstores/BookstoreDialog.vue';
+  import type { Bookstore } from '@/features/library/bookstores/types';
   import { useBookstoresQuery } from '@/features/library/bookstores/queries/useBookstoresQueries';
   import {
     useCreateBookstoreMutation,
     useDeleteBookstoreMutation,
     useUpdateBookstoreMutation,
   } from '@/features/library/bookstores/queries/useBookstoresMutations';
-  import { useBookstoreStatisticsQuery } from '@/features/library/shelf/queries/useUserbooksQueries';
-  import { computed, ref } from 'vue';
-  import type { Bookstore } from '@/features/library/shelf/types';
-  import { useToast } from 'primevue/usetoast';
-  import type { AxiosError } from 'axios';
-  import ButtonOutlined from '@/components/ButtonOutlined.vue';
+  import { UtilsService } from '@/service/UtilsService';
 
+  /**
+   * Księgarnie: karty (telefon: lista) posortowane wg liczby przeczytanych, z udziałem w przeczytanych
+   * i liczbą pozycji czekających na półce (`readCount` / `shelfCount` z `GET /bookstore`).
+   */
   const toast = useToast();
+  const { data: bookstoresData, isLoading } = useBookstoresQuery();
 
-  const { data: bookstoresData, isFetching: loadingBookstores } = useBookstoresQuery();
-  const bookstores = computed(() => bookstoresData.value ?? []);
-
-  const { data: bookstoreStatisticsData } = useBookstoreStatisticsQuery();
-  const bookstoreStatistics = computed(() => bookstoreStatisticsData.value ?? new Map<string, number>());
-
-  const createBookstoreMutation = useCreateBookstoreMutation();
-  const updateBookstoreMutation = useUpdateBookstoreMutation();
-  const deleteBookstoreMutation = useDeleteBookstoreMutation();
-
-  const bookstoreTemp = ref<Bookstore>();
-
-  const getCounter = (bookstore: Bookstore) => {
-    console.log('getCounter()', bookstore.name);
-    return bookstoreStatistics.value.get(bookstore.name) || 0;
-  };
-  //
-  //-------------------------------------------------DELETE -------------------------------------------------
-  //
-  const showDeleteConfirmationDialog = ref<boolean>(false);
-  const confirmDelete = (bookstore: Bookstore) => {
-    bookstoreTemp.value = bookstore;
-    showDeleteConfirmationDialog.value = true;
-  };
-  const deleteConfirmationMessage = computed(() => {
-    if (bookstoreTemp.value) return `Czy chcesz usunąć księgarnię: <b>${bookstoreTemp.value?.name}</b>?`;
-    return 'No message';
+  const collator = new Intl.Collator('pl', { sensitivity: 'base' });
+  const bookstores = computed<Bookstore[]>(() =>
+    [...(bookstoresData.value ?? [])].sort(
+      (a, b) => (b.readCount ?? 0) - (a.readCount ?? 0) || collator.compare(a.name, b.name)
+    )
+  );
+  const totalRead = computed(() => bookstores.value.reduce((sum, store) => sum + (store.readCount ?? 0), 0));
+  const subtitle = computed(() => {
+    const count = bookstores.value.length;
+    const parts = [`${count} ${UtilsService.pluralPl(count, 'księgarnia', 'księgarnie', 'księgarni')}`];
+    if (totalRead.value) {
+      parts.push(
+        `łącznie ${totalRead.value} ${UtilsService.pluralPl(totalRead.value, 'przeczytana książka', 'przeczytane książki', 'przeczytanych książek')}`
+      );
+    }
+    return parts.join(' · ');
   });
-  const submitDelete = async () => {
-    console.log('submitDelete()');
-    showDeleteConfirmationDialog.value = false;
-    if (bookstoreTemp.value) {
-      await deleteBookstoreMutation
-        .mutateAsync(bookstoreTemp.value.id)
-        .then(() => {
-          toast.add({
-            severity: 'success',
-            summary: 'Potwierdzenie',
-            detail: 'Usunięto księgarnię: ' + bookstoreTemp.value?.name,
-            life: 3000,
-          });
-        })
-        .catch((reason: AxiosError) => {
-          toast.add({
-            severity: 'error',
-            summary: reason?.message,
-            detail: 'Nie usunięto księgarni: ' + bookstoreTemp.value?.name,
-            life: 3000,
-          });
-        });
+  const share = (store: Bookstore) =>
+    totalRead.value ? Math.round(((store.readCount ?? 0) / totalRead.value) * 100) : 0;
+
+  const hostOf = (url: string) => {
+    try {
+      return new URL(url).hostname.replace(/^www\./, '');
+    } catch {
+      return url;
     }
   };
+  const initials = (name: string) =>
+    name
+      .split(/\s+/)
+      .filter(Boolean)
+      .map(word => word.charAt(0))
+      .join('')
+      .slice(0, 2)
+      .toUpperCase();
+  /** Stały kolor znaczka z nazwy (te same księgarnie mają zawsze ten sam kolor). */
+  const BADGE_COLORS = [
+    'bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-200',
+    'bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-200',
+    'bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-200',
+    'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-200',
+    'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200',
+    'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200',
+  ];
+  const badgeClass = (name: string) =>
+    BADGE_COLORS[[...name].reduce((sum, char) => sum + char.charCodeAt(0), 0) % BADGE_COLORS.length];
+  const readLabel = (count: number) => UtilsService.pluralPl(count, 'przeczytana', 'przeczytane', 'przeczytanych');
 
   //
-  //-------------------------------------------------ADD/EDIT -------------------------------------------------
+  // DODAWANIE / EDYCJA / USUWANIE
   //
-  const showAddDialog = ref<boolean>(false);
-  const isEditMode = ref<boolean>(false);
-  const editingBookstore = ref<Bookstore | null>(null);
+  const createMutation = useCreateBookstoreMutation();
+  const updateMutation = useUpdateBookstoreMutation();
+  const deleteMutation = useDeleteBookstoreMutation();
 
-  const addBookstore = () => {
-    isEditMode.value = false;
-    editingBookstore.value = null;
-    showAddDialog.value = true;
-  };
+  const showDialog = ref(false);
+  const editing = ref<Bookstore | null>(null);
+  const saving = computed(() => createMutation.isPending.value || updateMutation.isPending.value);
 
-  const editBookstore = (item: Bookstore) => {
-    isEditMode.value = true;
-    editingBookstore.value = { ...item };
-    showAddDialog.value = true;
-  };
+  function addBookstore() {
+    editing.value = null;
+    showDialog.value = true;
+  }
+  function editBookstore(store: Bookstore) {
+    editing.value = store;
+    showDialog.value = true;
+  }
 
-  const dialogTitle = computed(() => {
-    return isEditMode.value ? 'Edytuj księgarnię' : 'Dodaj księgarnię';
-  });
-
-  const submitAddEdit = async (name: string, url: string) => {
-    console.log('submitAddEdit()', name, url);
-    showAddDialog.value = false;
-
-    const bookstoreData: Bookstore = {
-      id: isEditMode.value ? editingBookstore.value!.id : 0,
-      name,
-      url,
-    };
-
+  async function saveBookstore(store: Bookstore) {
     try {
-      if (isEditMode.value) {
-        await updateBookstoreMutation.mutateAsync(bookstoreData);
-        toast.add({
-          severity: 'success',
-          summary: 'Potwierdzenie',
-          detail: 'Zaktualizowano księgarnię: ' + name,
-          life: 3000,
-        });
-      } else {
-        await createBookstoreMutation.mutateAsync(bookstoreData);
-        toast.add({
-          severity: 'success',
-          summary: 'Potwierdzenie',
-          detail: 'Dodano księgarnię: ' + name,
-          life: 3000,
-        });
-      }
-    } catch (reason: any) {
+      if (store.id) await updateMutation.mutateAsync(store);
+      else await createMutation.mutateAsync(store);
+      showDialog.value = false;
       toast.add({
-        severity: 'error',
-        summary: reason?.message || 'Błąd',
-        detail: `Nie udało się ${isEditMode.value ? 'zaktualizować' : 'dodać'} księgarni: ` + name,
+        severity: 'success',
+        summary: 'Potwierdzenie',
+        detail: `${store.id ? 'Zaktualizowano' : 'Dodano'} księgarnię: ${store.name}`,
         life: 3000,
       });
+    } catch (error) {
+      toast.add({
+        severity: 'error',
+        summary: 'Błąd',
+        detail: UtilsService.getApiErrorMessage(error, `Nie udało się zapisać księgarni: ${store.name}`),
+        life: 5000,
+      });
     }
-  };
+  }
+
+  const toDelete = ref<Bookstore | null>(null);
+  const showDeleteDialog = computed({
+    get: () => !!toDelete.value,
+    set: value => {
+      if (!value) toDelete.value = null;
+    },
+  });
+  function askDelete(store: Bookstore) {
+    showDialog.value = false;
+    toDelete.value = store;
+  }
+  async function confirmDelete() {
+    const store = toDelete.value;
+    if (!store) return;
+    try {
+      await deleteMutation.mutateAsync(store.id);
+      toDelete.value = null;
+      toast.add({
+        severity: 'success',
+        summary: 'Potwierdzenie',
+        detail: `Usunięto księgarnię: ${store.name}`,
+        life: 3000,
+      });
+    } catch (error) {
+      toast.add({
+        severity: 'error',
+        summary: 'Nie usunięto',
+        detail: UtilsService.getApiErrorMessage(error, `Nie udało się usunąć księgarni: ${store.name}`),
+        life: 6000,
+      });
+    }
+  }
+
+  const menu = ref();
+  const menuTarget = ref<Bookstore | null>(null);
+  const menuItems = computed<MenuItem[]>(() => [
+    { label: 'Edytuj', icon: 'pi pi-pencil', command: () => menuTarget.value && editBookstore(menuTarget.value) },
+    { separator: true },
+    { label: 'Usuń', icon: 'pi pi-trash', command: () => menuTarget.value && askDelete(menuTarget.value) },
+  ]);
+  function openMenu(event: Event, store: Bookstore) {
+    menuTarget.value = store;
+    menu.value?.toggle(event);
+  }
 </script>
 
 <template>
-  <AddDialog
-    v-model:visible="showAddDialog"
-    :msg="dialogTitle"
-    label1="Nazwa"
-    label2="URL"
-    :value1="editingBookstore?.name || ''"
-    :value2="editingBookstore?.url || ''"
-    @save="submitAddEdit"
-    @cancel="showAddDialog = false"
+  <BookstoreDialog
+    v-model:visible="showDialog"
+    :bookstore="editing"
+    :saving="saving"
+    deletable
+    @save="saveBookstore"
+    @delete="askDelete"
   />
-  <ConfirmationDialog
-    v-model:visible="showDeleteConfirmationDialog"
-    :msg="deleteConfirmationMessage"
-    label="Usuń"
-    @save="submitDelete"
-    @cancel="showDeleteConfirmationDialog = false"
-  />
+  <Dialog
+    v-model:visible="showDeleteDialog"
+    modal
+    header="Usunąć księgarnię?"
+    :draggable="false"
+    :pt="{ root: { class: 'w-[calc(100vw-2rem)] max-w-md' } }"
+  >
+    <p class="text-surface-700 dark:text-surface-200">
+      Księgarnia <strong class="text-surface-900 dark:text-surface-0">„{{ toDelete?.name }}”</strong> zniknie z listy.
+      Nie da się jej usunąć, jeśli jest przypisana do pozycji na półce.
+    </p>
+    <template #footer>
+      <Button label="Anuluj" text severity="secondary" @click="toDelete = null" />
+      <Button
+        label="Usuń księgarnię"
+        icon="pi pi-trash"
+        severity="danger"
+        :loading="deleteMutation.isPending.value"
+        @click="confirmDelete"
+      />
+    </template>
+  </Dialog>
+  <Menu ref="menu" :model="menuItems" popup />
 
   <MainPageShell>
     <template #top>
       <TheMenuLibrary />
     </template>
 
-    <Panel class="my-3 mx-2">
-      <DataTable :value="bookstores" removable-sort table-style="min-width: 50rem" row-hover size="small">
-        <template #header>
-          <div class="flex justify-between">
-            <ButtonOutlined text="Dodaj" icon="pi pi-plus" title="Dodaj nową księgarnię" @click="addBookstore()" />
-            <div v-if="loadingBookstores">
-              <ProgressSpinner class="ml-3" style="width: 35px; height: 35px" stroke-width="5" />
-            </div>
-          </div>
-        </template>
+    <div class="mx-auto flex w-full max-w-280 flex-col gap-4 py-4 md:gap-5 md:px-8 md:py-7">
+      <div class="flex items-center gap-3 px-4 md:px-0">
+        <div class="flex min-w-0 flex-1 flex-col gap-0.5">
+          <h1 class="text-[1.375rem] font-bold leading-tight text-surface-900 md:text-[1.75rem] dark:text-surface-0">
+            Księgarnie
+          </h1>
+          <p class="text-sm text-surface-600 dark:text-surface-400">{{ subtitle }}</p>
+        </div>
+        <Button
+          label="Nowa księgarnia"
+          icon="pi pi-plus"
+          outlined
+          class="hidden md:inline-flex"
+          @click="addBookstore"
+        />
+        <Button
+          icon="pi pi-plus"
+          outlined
+          class="h-11 w-11 md:hidden"
+          aria-label="Nowa księgarnia"
+          @click="addBookstore"
+        />
+      </div>
 
-        <template #empty>
-          <p v-if="!loadingBookstores" class="text-red-500">Nie znaleziono księgarni...</p>
-        </template>
+      <p v-if="isLoading" class="px-4 text-surface-600 md:px-0 dark:text-surface-400">Wczytywanie…</p>
+      <p v-else-if="!bookstores.length" class="px-4 text-surface-600 md:px-0 dark:text-surface-400">
+        Nie ma jeszcze żadnej księgarni.
+      </p>
 
-        <!--      NAME        -->
-        <Column field="name" header="Nazwa" sortable></Column>
-
-        <!--      URL     -->
-        <Column field="url" header="URL" sortable>
-          <template #body="slotProps">
-            <a
-              v-if="slotProps.data.url"
-              :href="slotProps.data.url"
-              target="_blank"
-              class="text-blue-600 hover:underline"
+      <ul v-else class="flex flex-col md:grid md:grid-cols-[repeat(auto-fill,minmax(20rem,1fr))] md:gap-3.5">
+        <li
+          v-for="store in bookstores"
+          :key="store.id"
+          class="relative flex items-center gap-3 border-t border-surface-200 py-3 pl-4 pr-2 transition-colors hover:bg-surface-50 md:flex-col md:items-stretch md:gap-3 md:rounded-2xl md:border md:bg-surface-0 md:p-4 md:hover:border-surface-300 dark:border-surface-800 dark:hover:bg-surface-900 md:dark:bg-surface-900 md:dark:hover:border-surface-600"
+        >
+          <div class="flex min-w-0 flex-1 items-center gap-3 md:flex-none">
+            <span
+              class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-sm font-bold md:h-11 md:w-11"
+              :class="badgeClass(store.name)"
+              aria-hidden="true"
             >
-              {{ slotProps.data.url }}
-            </a>
-            <span v-else>-</span>
-          </template>
-        </Column>
-
-        <!--  BOOK COUNT  -->
-        <Column field="bookCount" header="Ilość książek" sortable style="max-width: 120px">
-          <template #body="slotProps">
-            {{ getCounter(slotProps.data) }}
-          </template>
-        </Column>
-
-        <!--                EDIT, DELETE-->
-        <Column header="Akcja" :exportable="false" style="max-width: 70px; justify-items: center">
-          <template #body="slotProps">
-            <div class="flex flex-row justify-between">
-              <OfficeIconButton
-                class="text-orange-500"
-                title="Edytuj księgarnię"
-                icon="pi pi-file-edit"
-                @click="editBookstore(slotProps.data)"
-              />
-              <OfficeIconButton
-                title="Usuń księgarnię"
-                icon="pi pi-trash"
-                class="text-red-500"
-                @click="confirmDelete(slotProps.data)"
-              />
+              {{ initials(store.name) }}
+            </span>
+            <div class="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span class="flex items-baseline gap-2">
+                <!-- Cała karta prowadzi do książek z księgarni (rozciągnięty link); link do strony i „⋮” są nad nim. -->
+                <router-link
+                  :to="{ name: 'BookstoreDetail', params: { id: store.id } }"
+                  class="min-w-0 flex-1 truncate font-semibold text-surface-900 after:absolute after:inset-0 after:content-[''] md:text-base dark:text-surface-0"
+                >
+                  {{ store.name }}
+                </router-link>
+                <span class="shrink-0 text-sm text-surface-700 md:hidden dark:text-surface-200">
+                  <b>{{ store.readCount ?? 0 }}</b> {{ readLabel(store.readCount ?? 0) }}
+                </span>
+              </span>
+              <a
+                v-if="store.url"
+                :href="store.url"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="relative z-10 self-start truncate text-sm text-primary hover:underline"
+              >
+                {{ hostOf(store.url) }} <i class="pi pi-external-link text-[10px]" aria-hidden="true" />
+              </a>
+              <span v-else class="text-sm text-surface-500 dark:text-surface-400">bez adresu</span>
+              <!-- Telefon: pasek udziału + półka w jednej linii pod nazwą -->
+              <span class="mt-1 flex items-center gap-2 text-xs text-surface-600 md:hidden dark:text-surface-400">
+                <span class="h-1 flex-1 overflow-hidden rounded-full bg-surface-200 dark:bg-surface-800">
+                  <span class="block h-full rounded-full bg-primary" :style="{ width: `${share(store)}%` }" />
+                </span>
+                na półce {{ store.shelfCount ?? 0 }}
+              </span>
             </div>
-          </template>
-        </Column>
-      </DataTable>
-    </Panel>
+            <Button
+              icon="pi pi-ellipsis-v"
+              text
+              rounded
+              severity="secondary"
+              class="relative z-10 h-11 w-11 shrink-0 md:h-9 md:w-9"
+              :aria-label="`Więcej akcji: ${store.name}`"
+              aria-haspopup="true"
+              @click="openMenu($event, store)"
+            />
+          </div>
+
+          <!-- Komputer: liczby -->
+          <div class="hidden flex-col gap-1.5 md:flex">
+            <div class="flex items-baseline gap-1.5 text-sm text-surface-600 dark:text-surface-400">
+              <span class="text-2xl font-bold text-surface-900 dark:text-surface-0">{{ store.readCount ?? 0 }}</span>
+              {{ readLabel(store.readCount ?? 0) }}
+              <span class="ml-auto">{{ share(store) }}%</span>
+            </div>
+            <span class="h-1.5 overflow-hidden rounded-full bg-surface-200 dark:bg-surface-800">
+              <span class="block h-full rounded-full bg-primary" :style="{ width: `${share(store)}%` }" />
+            </span>
+          </div>
+          <span
+            class="hidden self-start rounded-full bg-surface-100 px-2.5 py-0.5 text-xs text-surface-700 md:inline-block dark:bg-surface-800 dark:text-surface-200"
+          >
+            na półce {{ store.shelfCount ?? 0 }}
+          </span>
+        </li>
+      </ul>
+    </div>
   </MainPageShell>
 </template>
-
-<style scoped>
-  :deep(.p-panel-header) {
-    padding: 0.25rem !important;
-  }
-</style>

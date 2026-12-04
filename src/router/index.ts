@@ -45,6 +45,7 @@ import LibraryHomeView from '@/features/library/home/LibraryHomeView.vue';
 import BooksView from '@/features/library/catalog/BooksView.vue';
 import BookView from '@/features/library/catalog/BookView.vue';
 import BookstoresView from '@/features/library/bookstores/BookstoresView.vue';
+import BookstoreDetailView from '@/features/library/bookstores/BookstoreDetailView.vue';
 import AuthorsView from '@/features/library/authors/AuthorsView.vue';
 import ShelfView from '@/features/library/shelf/ShelfView.vue';
 import SeriesView from '@/features/library/series/SeriesView.vue';
@@ -134,6 +135,13 @@ const routes = [
     name: 'Books',
     component: BooksView,
     meta: { mobileModuleBar: true },
+  },
+  {
+    path: '/library/bookstores/:id',
+    name: 'BookstoreDetail',
+    component: BookstoreDetailView,
+    props: true,
+    meta: { mobileModuleBar: true, mobileFormPage: true },
   },
   {
     path: '/library/bookstores',

@@ -7,6 +7,9 @@ function invalidateShelfRelated(queryClient: ReturnType<typeof useQueryClient>) 
   void queryClient.invalidateQueries({ queryKey: libraryKeys.shelf.all() });
   void queryClient.invalidateQueries({ queryKey: libraryKeys.series.all() });
   void queryClient.invalidateQueries({ queryKey: libraryKeys.books.all() });
+  // Postęp autorów i liczby przy księgarniach liczone są z półki.
+  void queryClient.invalidateQueries({ queryKey: libraryKeys.authors.all() });
+  void queryClient.invalidateQueries({ queryKey: libraryKeys.bookstores.all() });
 }
 
 export function useCreateUserbookMutation() {

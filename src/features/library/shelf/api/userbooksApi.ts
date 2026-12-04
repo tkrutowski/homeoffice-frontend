@@ -43,6 +43,12 @@ export async function fetchUserbooksByBookId(bookId: number): Promise<UserBook[]
   return response.data ? parseUserBooks(response.data) : null;
 }
 
+/** Moje pozycje z danej księgarni. */
+export async function fetchUserbooksByBookstore(bookstoreId: number): Promise<UserBook[]> {
+  const response = await httpCommon.get(`/v1/library/userbook/bookstore/${bookstoreId}`);
+  return parseUserBooks(Array.isArray(response.data) ? response.data : []);
+}
+
 export async function searchUserbooks(query: string): Promise<UserBook[]> {
   const response = await httpCommon.get(`/v1/library/userbook/search?query=${encodeURIComponent(query)}`);
   return parseUserBooks(response.data ?? []);

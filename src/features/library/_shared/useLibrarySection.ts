@@ -29,9 +29,10 @@ export function useLibrarySection() {
     if (path.includes('/homelib')) return 'dashboard';
     if (path.includes('/library/book/shell')) return 'shelf';
     if (path.includes('/library/series') || path.includes('/library/book/series')) return 'series';
+    // `/library/bookstores` też zaczyna się od `/library/book` - musi być sprawdzone wcześniej.
+    if (path.includes('/library/bookstores')) return 'bookstores';
     if (path.includes('/library/book')) return 'books';
     if (path.includes('/library/authors')) return 'authors';
-    if (path.includes('/library/bookstores')) return 'bookstores';
     if (path.includes('/library/statistics')) return 'statistics';
     return null;
   });

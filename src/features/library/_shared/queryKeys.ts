@@ -56,6 +56,7 @@ export const libraryKeys = {
       [...libraryKeys.shelf.all(), 'status', status, 'year', year] as const,
     detail: (id: number) => [...libraryKeys.shelf.all(), 'detail', id] as const,
     byBookId: (bookId: number) => [...libraryKeys.shelf.all(), 'by-book', bookId] as const,
+    byBookstore: (bookstoreId: number) => [...libraryKeys.shelf.all(), 'by-bookstore', bookstoreId] as const,
     search: (query: string) => [...libraryKeys.shelf.all(), 'search', query] as const,
     statistics: () => [...libraryKeys.shelf.all(), 'statistics'] as const,
     bookstoreStatistics: () => [...libraryKeys.shelf.all(), 'bookstore-statistics'] as const,

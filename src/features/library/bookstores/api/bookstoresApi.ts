@@ -3,7 +3,7 @@ import type { Bookstore } from '@/features/library/bookstores/types';
 
 export async function fetchBookstores(): Promise<Bookstore[]> {
   const response = await httpCommon.get(`/v1/library/bookstore`);
-  return response.data ?? [];
+  return Array.isArray(response.data) ? response.data : [];
 }
 
 export async function fetchBookstore(bookstoreId: number): Promise<Bookstore | undefined> {

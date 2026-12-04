@@ -5,6 +5,7 @@ import {
   fetchBookstoreStatistics,
   fetchUserbook,
   fetchUserbooksByBookId,
+  fetchUserbooksByBookstore,
   fetchUserbooksByStatus,
   fetchUserbooksByStatusAndYear,
   searchUserbooks,
@@ -61,6 +62,18 @@ export function useUserbooksByBookIdQuery(bookId: MaybeRefOrGetter<number>, enab
     queryKey,
     queryFn: ({ queryKey }) => fetchUserbooksByBookId(...argsFor(queryKey)),
     enabled: computed(() => toValue(enabled) && toValue(bookId) > 0),
+  });
+}
+
+export function useUserbooksByBookstoreQuery(bookstoreId: MaybeRefOrGetter<number>) {
+  const { queryKey, argsFor } = bindQueryArgs(
+    () => libraryKeys.shelf.byBookstore(toValue(bookstoreId)),
+    () => [toValue(bookstoreId)] as const
+  );
+  return useQuery({
+    queryKey,
+    queryFn: ({ queryKey }) => fetchUserbooksByBookstore(...argsFor(queryKey)),
+    enabled: computed(() => toValue(bookstoreId) > 0),
   });
 }
 
