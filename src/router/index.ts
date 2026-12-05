@@ -291,7 +291,7 @@ const routes = [
     path: '/finance/loan-proposal/review-purchase/:proposalId',
     name: 'PurchaseProposalReview',
     component: PurchaseView,
-    meta: { mobileModuleBar: true },
+    meta: { mobileModuleBar: true, mobileFormPage: true },
     props: true,
   },
   // FEE
@@ -377,7 +377,7 @@ const routes = [
     path: '/finances/purchase/:isEdit/:purchaseId',
     name: 'Purchase',
     component: PurchaseView,
-    meta: { mobileModuleBar: true },
+    meta: { mobileModuleBar: true, mobileFormPage: true },
     props: true,
   },
   //-------------------------------------------------CARDS

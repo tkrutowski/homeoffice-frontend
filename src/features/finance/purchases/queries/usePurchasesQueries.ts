@@ -11,7 +11,10 @@ import {
 } from '@/features/finance/purchases/api/purchasesApi';
 import { bindQueryArgs } from '@/config/bindQueryArgs';
 
-export function usePurchasesPageQuery(params: MaybeRefOrGetter<PurchasePageParams>) {
+export function usePurchasesPageQuery(
+  params: MaybeRefOrGetter<PurchasePageParams>,
+  enabled: MaybeRefOrGetter<boolean> = true
+) {
   const { queryKey, argsFor } = bindQueryArgs(
     () => financeKeys.purchases.page(toValue(params)),
     () => [toValue(params)] as const
@@ -19,6 +22,7 @@ export function usePurchasesPageQuery(params: MaybeRefOrGetter<PurchasePageParam
   return useQuery({
     queryKey,
     queryFn: ({ queryKey }) => fetchPurchasesPage(...argsFor(queryKey)),
+    enabled: computed(() => toValue(enabled)),
   });
 }
 

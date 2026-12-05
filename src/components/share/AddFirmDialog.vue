@@ -27,6 +27,11 @@
     (e: 'save', firm: Firm): void;
     (e: 'cancel'): void;
   }>();
+  /** `defaultName` - nazwa wpisana w polu wyboru firmy („＋ Dodaj firmę „…””), wstawiana przy otwarciu okna. */
+  const props = defineProps<{ defaultName?: string }>();
+  function onShow() {
+    if (props.defaultName && !firm.value.name) firm.value.name = props.defaultName;
+  }
 
   const cancel = () => {
     emit('cancel');
@@ -116,7 +121,7 @@
 </script>
 
 <template>
-  <Dialog :style="{ width: 'min(95vw, 64rem)' }" :modal="true">
+  <Dialog :style="{ width: 'min(95vw, 64rem)' }" :modal="true" @show="onShow">
     <template #header>
       <p class="text-xl text-center mx-auto">Nowa firma</p>
     </template>
