@@ -319,7 +319,7 @@ const routes = [
     path: '/finances/bank/:isEdit/:bankId',
     name: 'Bank',
     component: BankView,
-    meta: { mobileModuleBar: true },
+    meta: { mobileModuleBar: true, mobileFormPage: true },
     props: true,
   },
   //--------------------------------------------------------PAYMENT
@@ -392,7 +392,7 @@ const routes = [
     path: '/finance/card/:isEdit/:cardId',
     name: 'Card',
     component: CardView,
-    meta: { mobileModuleBar: true },
+    meta: { mobileModuleBar: true, mobileFormPage: true },
     props: true,
   },
   //----------------------------------------------DEVICE--------------------------------------------

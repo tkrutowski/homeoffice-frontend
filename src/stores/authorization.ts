@@ -176,6 +176,28 @@ export const useAuthorizationStore = defineStore('authorization', {
         return false;
       }
     },
+    /** Rola „Ogólne” (karty, banki, firmy) - odczyt danych innych osób. */
+    hasAccessFinanceReadAll(): boolean {
+      try {
+        if (!this.accessToken) return false;
+        const decoded = jwtDecode<CustomJwtPayload>(this.accessToken);
+        return decoded.authorities.includes('FINANCE_READ_ALL') || decoded.authorities.includes('ROLE_ADMIN');
+      } catch (error) {
+        console.log('hasAccessFinanceReadAll() ERROR', error);
+        return false;
+      }
+    },
+    /** Rola „Ogólne” (karty, banki, firmy) - zapis danych innych osób (np. karta przypisana komuś innemu). */
+    hasAccessFinanceWriteAll(): boolean {
+      try {
+        if (!this.accessToken) return false;
+        const decoded = jwtDecode<CustomJwtPayload>(this.accessToken);
+        return decoded.authorities.includes('FINANCE_WRITE_ALL') || decoded.authorities.includes('ROLE_ADMIN');
+      } catch (error) {
+        console.log('hasAccessFinanceWriteAll() ERROR', error);
+        return false;
+      }
+    },
     hasAccessFinanceLoan(): boolean {
       console.log('hasAccessFinanceLoan()');
       try {

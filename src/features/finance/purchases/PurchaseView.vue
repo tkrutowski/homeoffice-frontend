@@ -249,6 +249,19 @@
     loadingDictionaries.value = false;
   });
 
+  // „+ Zakup tą kartą” z listy kart (`?cardId=`): wybrana karta i - gdy nie jest wspólna - jej właściciel.
+  const presetCardId = Number(route.query.cardId) || 0;
+  let presetApplied = false;
+  function applyPresetCard() {
+    if (presetApplied || !presetCardId || isEdit.value || isProposal.value || loadingDictionaries.value) return;
+    const card = cards.value.find(c => c.id === presetCardId);
+    if (!card) return;
+    presetApplied = true;
+    if (!card.multi && canSelectAnyUser.value) purchase.value.idUser = card.idUser;
+    purchase.value.idCard = card.id;
+  }
+  watch([cards, loadingDictionaries], applyPresetCard, { immediate: true });
+
   // ===== Walidacja =====
   const submitted = ref(false);
   const errors = computed(() => ({

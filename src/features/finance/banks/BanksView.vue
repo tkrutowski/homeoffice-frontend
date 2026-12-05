@@ -1,250 +1,194 @@
 <script setup lang="ts">
   import { computed, ref } from 'vue';
-  import { FilterMatchMode } from '@primevue/core/api';
-  import router from '@/router';
-  import ConfirmationDialog from '@/components/ConfirmationDialog.vue';
+  import { useRouter } from 'vue-router';
+  import type { MenuItem } from 'primevue/menuitem';
+  import Menu from 'primevue/menu';
   import { useToast } from 'primevue/usetoast';
-  import OfficeIconButton from '@/components/OfficeIconButton.vue';
   import type { AxiosError } from 'axios';
   import TheMenuFinance from '@/features/finance/_shared/TheMenuFinance.vue';
   import MainPageShell from '@/components/layout/MainPageShell.vue';
+  import ConfirmationDialog from '@/components/ConfirmationDialog.vue';
   import { useBanksListQuery } from '@/features/finance/banks/queries/useBanksQueries';
   import { useDeleteBankMutation } from '@/features/finance/banks/queries/useBanksMutations';
   import type { Bank } from '@/features/finance/banks/types';
-  import type { ResponseData } from '@/types/User.ts';
+  import { useBankUsage } from '@/features/finance/banks/useBankUsage';
+  import { escapeHtml } from '@/features/finance/purchases/usePurchaseLookup';
 
+  /**
+   * Banki jako kafelki (telefon: jedna kolumna): nazwa, miasto i kontakt, „W czym używany” - aktywne karty i niespłacone
+   * kredyty po jednej linijce, nadmiar w podpowiedzi (`title`). Bank bez aktywnego użycia wyszarzony: „można usunąć”
+   * albo - gdy ma nieaktywne karty / spłacone kredyty - „tylko nieaktywne karty i spłacone kredyty”. „⋮”: edytuj, usuń
+   * (zablokowane, gdy bank ma jakąkolwiek kartę albo kredyt; backend i tak zwraca 423).
+   */
+  const router = useRouter();
+  const toast = useToast();
   const banksQuery = useBanksListQuery();
   const deleteBankMutation = useDeleteBankMutation();
-  const banks = computed(() => banksQuery.data.value ?? []);
-  const toast = useToast();
-  const expandedRows = ref([]);
-  const bankTemp = ref<Bank>();
+  const { usageOf, isActive, isUsed, loading: usageLoading } = useBankUsage();
 
-  //filter
-  const filters = ref();
-  const initFilters = () => {
-    filters.value = {
-      global: { value: null, matchMode: FilterMatchMode.CONTAINS },
-      name: { value: null, matchMode: FilterMatchMode.CONTAINS },
-      'address.street': { value: null, matchMode: FilterMatchMode.CONTAINS },
-      'address.city': { value: null, matchMode: FilterMatchMode.CONTAINS },
-    };
-  };
-  initFilters();
-  const clearFilter = () => {
-    initFilters();
-  };
-
-  //
-  //-------------------------------------------------DELETE BANK-------------------------------------------------
-  //
-  const showDeleteConfirmationDialog = ref<boolean>(false);
-
-  const confirmDeleteBank = async (bank: Bank) => {
-    bankTemp.value = bank;
-    showDeleteConfirmationDialog.value = true;
-  };
-
-  const deleteConfirmationMessage = computed(() => {
-    if (bankTemp.value) {
-      return `Czy chcesz usunąc bank: <b>${bankTemp.value.name}</b>?`;
-    }
-    return 'No message';
+  const search = ref('');
+  const banks = computed(() => {
+    const q = search.value.trim().toLowerCase();
+    return [...(banksQuery.data.value ?? [])]
+      .filter(bank => !q || `${bank.name} ${bank.address?.city ?? ''}`.toLowerCase().includes(q))
+      .sort((a, b) => a.name.localeCompare(b.name, 'pl'));
   });
-  const submitDelete = async () => {
-    console.log('submitDelete()');
-    if (bankTemp.value) {
-      await deleteBankMutation
-        .mutateAsync(bankTemp.value.id)
-        .then(() => {
-          toast.add({
-            severity: 'success',
-            summary: 'Potwierdzenie',
-            detail: 'Usunięto bank: ' + bankTemp.value?.name,
-            life: 3000,
-          });
-        })
-        .catch((reason: AxiosError) => {
-          if (reason.response && reason.response.status === 423) {
-            const data = reason.response?.data as ResponseData;
-            toast.add({
-              severity: 'warn',
-              summary: 'Informacja',
-              detail: data?.message,
-              life: 5000,
-            });
-          } else {
-            toast.add({
-              severity: 'error',
-              summary: reason?.message,
-              detail: 'Błąd podczas usuwania banku: ' + bankTemp.value?.name,
-              life: 5000,
-            });
-          }
-        });
-      showDeleteConfirmationDialog.value = false;
+  const loading = computed(() => banksQuery.isPending.value);
+
+  const names = (list: { name: string }[]) => list.map(item => item.name).join(', ');
+  const place = (bank: Bank) => [bank.address?.city, bank.address?.street].filter(Boolean).join(', ');
+  const contact = (bank: Bank) => [bank.phone, bank.www].filter(Boolean).join(' · ');
+
+  // ===== Usuń =====
+  const toDelete = ref<Bank | null>(null);
+  const deleteMessage = computed(() =>
+    toDelete.value ? `Czy usunąć bank <b>${escapeHtml(toDelete.value.name)}</b>?` : ''
+  );
+  async function confirmDelete() {
+    const bank = toDelete.value;
+    toDelete.value = null;
+    if (!bank) return;
+    try {
+      await deleteBankMutation.mutateAsync(bank.id);
+      toast.add({ severity: 'success', summary: 'Usunięto bank', detail: bank.name, life: 3000 });
+    } catch (error) {
+      const reason = error as AxiosError<{ message?: string }>;
+      toast.add({
+        severity: reason.response?.status === 423 ? 'warn' : 'error',
+        summary: reason.response?.status === 423 ? 'Nie można usunąć' : 'Błąd',
+        detail: reason.response?.data?.message ?? reason.message,
+        life: 5000,
+      });
     }
-  };
-  //
-  //-------------------------------------------------EDIT BANK-------------------------------------------------
-  //
-  const editBank = (bank: Bank) => {
-    const bankTemp: Bank = JSON.parse(JSON.stringify(bank));
-    router.push({
-      name: 'Bank',
-      params: { isEdit: 'true', bankId: bankTemp.id },
-    });
-  };
+  }
 
-  const goToNewBank = () => {
-    router.push({
-      name: 'Bank',
-      params: { isEdit: 'false', bankId: 0 },
-    });
-  };
-
-  const toolbarLoading = computed(() => banksQuery.isFetching.value);
-
-  const refreshBanks = async () => {
-    await banksQuery.refetch();
-  };
+  const menu = ref<InstanceType<typeof Menu> | null>(null);
+  const menuBank = ref<Bank | null>(null);
+  const menuModel = computed<MenuItem[]>(() => {
+    const bank = menuBank.value;
+    if (!bank) return [];
+    const used = isUsed(bank.id);
+    return [
+      {
+        label: 'Edytuj',
+        icon: 'pi pi-pencil',
+        command: () => void router.push({ name: 'Bank', params: { isEdit: 'true', bankId: bank.id } }),
+      },
+      {
+        label: used ? 'Usuń (bank jest używany)' : 'Usuń',
+        icon: 'pi pi-trash',
+        disabled: used || usageLoading.value,
+        class: used ? '' : 'text-red-600 dark:text-red-400',
+        command: () => (toDelete.value = bank),
+      },
+    ];
+  });
+  function openMenu(event: Event, bank: Bank) {
+    menuBank.value = bank;
+    menu.value?.toggle(event);
+  }
 </script>
+
 <template>
   <ConfirmationDialog
-    v-model:visible="showDeleteConfirmationDialog"
-    :msg="deleteConfirmationMessage"
+    :visible="toDelete !== null"
+    :msg="deleteMessage"
     label="Usuń"
-    @save="submitDelete"
-    @cancel="showDeleteConfirmationDialog = false"
+    @save="confirmDelete"
+    @cancel="toDelete = null"
   />
+  <Menu ref="menu" :model="menuModel" popup />
 
   <MainPageShell>
     <template #top>
       <TheMenuFinance />
     </template>
 
-    <Panel class="my-3 mx-2">
-      <DataTable
-        v-model:filters="filters"
-        v-model:expanded-rows="expandedRows"
-        :value="banks"
-        striped-rows
-        removable-sort
-        paginator
-        :rows="10"
-        :rows-per-page-options="[5, 10, 20, 50]"
-        size="small"
-        table-style="min-width: 50rem"
-        filter-display="menu"
-        :global-filter-fields="['name', 'address.street', 'address.city']"
+    <div class="mx-auto flex w-full max-w-7xl flex-col gap-4 px-4 py-5 md:px-6 md:py-6">
+      <div class="flex flex-wrap items-center gap-3">
+        <h1 class="m-0 text-2xl font-bold tracking-tight text-surface-900 dark:text-surface-0">Banki</h1>
+        <span class="flex-1" />
+        <IconField class="order-last w-full md:order-none md:w-64">
+          <InputIcon class="pi pi-search" />
+          <InputText v-model="search" placeholder="Szukaj banku" class="h-11 w-full md:h-auto" />
+        </IconField>
+        <router-link v-slot="{ navigate }" :to="{ name: 'Bank', params: { isEdit: 'false', bankId: 0 } }" custom>
+          <Button label="Nowy bank" icon="pi pi-plus" @click="navigate" />
+        </router-link>
+      </div>
+
+      <div v-if="loading" class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <Skeleton v-for="n in 6" :key="n" height="9rem" border-radius="1rem" />
+      </div>
+      <p
+        v-else-if="banks.length === 0"
+        class="m-0 rounded-xl border border-dashed border-surface-300 p-8 text-center text-sm text-surface-600 dark:border-surface-600 dark:text-surface-400"
       >
-        <template #header>
-          <div class="flex flex-wrap items-center justify-between gap-4">
-            <div class="flex flex-wrap items-center gap-2">
-              <OfficeIconButton class="text-amber-500" title="Dodaj nowy bank" icon="pi pi-plus" @click="goToNewBank" />
-              <div
-                class="h-9 w-px shrink-0 bg-surface-300 dark:bg-surface-600"
-                role="presentation"
-                aria-hidden="true"
-              />
-              <OfficeIconButton
-                title="Odśwież listę banków"
-                class="text-orange-500"
-                :icon="toolbarLoading ? 'pi pi-spin pi-spinner' : 'pi pi-refresh'"
-                @click="refreshBanks"
-              />
+        Brak banków.
+      </p>
+      <div v-else class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <article
+          v-for="bank in banks"
+          :key="bank.id"
+          class="flex min-w-0 flex-col gap-3 rounded-2xl border border-surface-200 bg-surface-0 p-4 dark:border-surface-700 dark:bg-surface-900"
+          :class="!usageLoading && !isActive(bank.id) ? 'opacity-75' : ''"
+        >
+          <div class="flex items-center gap-3">
+            <span
+              class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface-100 text-base font-bold text-surface-700 dark:bg-surface-800 dark:text-surface-200"
+              aria-hidden="true"
+            >
+              {{ bank.name.charAt(0).toUpperCase() }}
+            </span>
+            <div class="flex min-w-0 flex-1 flex-col">
+              <router-link
+                :to="{ name: 'Bank', params: { isEdit: 'true', bankId: bank.id } }"
+                class="truncate text-[15px] font-bold text-surface-900 hover:text-primary dark:text-surface-0"
+              >
+                {{ bank.name }}
+              </router-link>
+              <span v-if="place(bank)" class="truncate text-xs text-surface-600 dark:text-surface-400">
+                {{ place(bank) }}
+              </span>
             </div>
-            <div class="flex flex-wrap items-center justify-end gap-4">
-              <div v-if="toolbarLoading" class="flex items-center">
-                <ProgressSpinner class="shrink-0" style="width: 35px; height: 35px" stroke-width="5" />
-              </div>
-              <IconField icon-position="left">
-                <InputIcon>
-                  <i class="pi pi-search" />
-                </InputIcon>
-                <InputText class="max-w-32!" v-model="filters['global'].value" placeholder="wyszukaj..." />
-              </IconField>
-              <Button
-                type="button"
-                icon="pi pi-filter-slash"
-                outlined
-                size="small"
-                title="Wyczyść filtry"
-                @click="clearFilter()"
-              />
-            </div>
+            <Button
+              icon="pi pi-ellipsis-v"
+              text
+              rounded
+              severity="secondary"
+              size="small"
+              aria-haspopup="true"
+              :aria-label="`Więcej: ${bank.name}`"
+              @click="openMenu($event, bank)"
+            />
           </div>
-        </template>
+          <span v-if="contact(bank)" class="truncate text-sm text-surface-700 dark:text-surface-300">
+            {{ contact(bank) }}
+          </span>
 
-        <template #empty>
-          <p v-if="!toolbarLoading" class="text-red-500">Nie znaleziono banków...</p>
-        </template>
-
-        <Column expander style="width: 5rem" />
-
-        <!--   NAME   -->
-        <Column field="name" header="Nazwa" :sortable="true" style="text-align: left">
-          <template #filter="{ filterModel }">
-            <InputText v-model="filterModel.value" type="text" placeholder="Wpisz tutaj..." />
-          </template>
-        </Column>
-
-        <!--  ADDRESS    -->
-        <Column field="address.street" header="Ulica" sortable>
-          <template #filter="{ filterModel }">
-            <InputText v-model="filterModel.value" type="text" placeholder="Wpisz tutaj..." />
-          </template>
-        </Column>
-        <Column field="address.city" header="Miasto" sortable>
-          <template #filter="{ filterModel }">
-            <InputText v-model="filterModel.value" type="text" placeholder="Wpisz tutaj..." />
-          </template>
-        </Column>
-
-        <!--                EDIT, DELETE-->
-        <Column header="Akcja" :exportable="false" style="max-width: 3rem">
-          <template #body="slotProps">
-            <div class="flex flex-row gap-1 justify-start">
-              <OfficeIconButton
-                class="text-orange-500"
-                :title="'Edytuj bank: ' + slotProps.data.name"
-                icon="pi pi-file-edit"
-                @click="editBank(slotProps.data)"
-              />
-              <OfficeIconButton
-                class="text-red-500"
-                icon="pi pi-trash"
-                :title="'Usuń bank: ' + slotProps.data.name"
-                @click="confirmDeleteBank(slotProps.data)"
-              />
-            </div>
-          </template>
-        </Column>
-        <template #expansion="slotProps">
-          <div class="p-3">
-            <p class="text-lg text-center">Szczególy banku</p>
-
-            <p class="mt-2 ml-8" style="text-align: left">
-              <b>Adres:</b> ul. {{ slotProps.data.address.street }}, {{ slotProps.data.address.zip }}
-              {{ slotProps.data.address.city }}
-            </p>
-            <p class="mt-2 ml-8" style="text-align: left"><b>E-mail:</b> {{ slotProps.data.mail }}</p>
-            <p class="mt-2 ml-8" style="text-align: left"><b>WWW:</b> {{ slotProps.data.www }}</p>
-            <p class="mt-2 ml-8" style="text-align: left"><b>Telefon:</b> {{ slotProps.data.phone }}</p>
-            <p class="mt-2 ml-8" style="text-align: left"><b>Info:</b> {{ slotProps.data.otherInfo }}</p>
+          <div v-if="usageLoading" class="flex flex-col gap-1.5">
+            <Skeleton height="0.8rem" width="70%" />
+            <Skeleton height="0.8rem" width="50%" />
           </div>
-        </template>
-      </DataTable>
-    </Panel>
+          <div
+            v-else-if="isActive(bank.id)"
+            class="flex min-w-0 flex-col gap-1 rounded-xl bg-primary/5 px-3 py-2 text-xs text-surface-800 dark:bg-primary/10 dark:text-surface-100"
+          >
+            <span v-if="usageOf(bank.id).cards.length" class="truncate" :title="names(usageOf(bank.id).cards)">
+              <b>Karty ({{ usageOf(bank.id).cards.length }}):</b> {{ names(usageOf(bank.id).cards) }}
+            </span>
+            <span v-if="usageOf(bank.id).loans.length" class="truncate" :title="names(usageOf(bank.id).loans)">
+              <b>Kredyty ({{ usageOf(bank.id).loans.length }}):</b> {{ names(usageOf(bank.id).loans) }}
+            </span>
+          </div>
+          <span
+            v-else
+            class="rounded-xl bg-surface-50 px-3 py-2 text-xs text-surface-600 dark:bg-surface-800 dark:text-surface-400"
+          >
+            {{ isUsed(bank.id) ? 'Tylko nieaktywne karty i spłacone kredyty' : 'Nieużywany - można usunąć' }}
+          </span>
+        </article>
+      </div>
+    </div>
   </MainPageShell>
 </template>
-
-<style scoped>
-  .p-datatable .p-datatable-tbody > tr > td {
-    text-align: center !important;
-  }
-
-  :deep(.p-panel-header) {
-    padding: 0.25rem !important;
-  }
-</style>
