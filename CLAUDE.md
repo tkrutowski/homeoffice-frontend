@@ -98,7 +98,7 @@ src/
 ├── config/               # HTTP client, queryClient, colors, icons, form presets
 ├── assets/               # CSS, PrimeVue theme, images
 ├── router/               # Vue Router + auth guard
-├── stories/utils/        # libraryStorybook, financeStorybook, deviceStorybook
+├── stories/utils/        # libraryStorybook, financeStorybook, deviceStorybook, adminStorybook
 └── main.ts               # App entry: Pinia → VueQueryPlugin → Router → PrimeVue
 ```
 
@@ -270,7 +270,7 @@ _shared/     queryKeys (accountKeys)
 - Feature `queryFn` / `mutationFn` call this client (or thin API wrappers around it)
 
 ### WebAuthn (passkeys)
-- Login via fingerprint / Face ID / Windows Hello, alongside password and Google — added in `stores/authorization.ts` (`loginWithPasskey()`), `views/LoginView.vue`, and `features/account/passkeys/` (register/list/delete while already logged in, like Google linking)
+- Login via fingerprint / Face ID / Windows Hello, alongside password and Google — added in `stores/authorization.ts` (`loginWithPasskey()`), `features/auth/LoginView.vue`, and `features/account/passkeys/` (register/list/delete while already logged in, like Google linking)
 - Ceremony via `@simplewebauthn/browser` (`startRegistration()` / `startAuthentication()`) wrapped in `src/composables/useWebAuthn.ts` — turns a user-cancelled biometric prompt (`NotAllowedError`) into `null` instead of throwing; treat `null` as a silent no-op, not an error toast
 - **Gotcha — no `/api` prefix:** `/webauthn/**` and `/login/webauthn` are hardcoded inside the backend's Spring Security WebAuthn filters, not under our `@RequestMapping`, so they must be called on the API **origin**, without the `/api` suffix from `VITE_API_BASE_URL`. `WEBAUTHN_BASE_URL` in `http-common.ts` strips a trailing `/api` for this — every WebAuthn call passes `{ baseURL: WEBAUTHN_BASE_URL, withCredentials: true }` (`withCredentials` is required: the ceremony's state lives in a session cookie between steps, separate from our JWT)
 - Registration (JWT, already logged in): `POST /webauthn/register/options` → ceremony → `POST /webauthn/register`; list via `GET /webauthn/register`; remove via `DELETE /webauthn/register/{id}`
@@ -281,9 +281,11 @@ _shared/     queryKeys (accountKeys)
 
 ### Storybook
 - Config: `.storybook/main.ts`, `.storybook/preview.ts` (Pinia + VueQueryPlugin + PrimeVue + light/dark toolbar)
-- Stories: `*.stories.ts` next to components (Shared UI + Library + Finance + Device)
+- Stories: `*.stories.ts` next to components (Shared UI + Library + Finance + Device + Home / Auth / Account / Admin)
 - Fixtures: `features/<domain>/_shared/storybook/fixtures.ts`
-- Helpers: `src/stories/utils/{library,finance,device}Storybook.ts` — mock auth + `queryClient.setQueryData`
+- Helpers: `src/stories/utils/{library,finance,device,admin}Storybook.ts` — mock auth + `queryClient.setQueryData` (admin: lista użytkowników, role, uprawnienia; fixtures w `features/admin/_shared/storybook/` - także wpisy logów)
+- Historie bez danych z API (propsy): `features/home/ModuleCard`, `features/auth/ServerStartProgress`, `features/account/password/PasswordRequirements`, `features/admin/logs/components/LogsMobileList`, `features/admin/users/UserList`
+- `.storybook/main.ts` usuwa wtyczkę PWA z konfiguracji Vite - inaczej `build-storybook` pada na limicie precache (2 MiB) dla plików Storybooka
 - Library covers in Storybook use local `sample-cover.jpg` (S3 URLs may 403)
 
 ## UI & Styling

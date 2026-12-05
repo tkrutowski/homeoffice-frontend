@@ -43,7 +43,6 @@ declare module 'vue' {
     FileUploadDialog: typeof import('./src/components/FileUploadDialog.vue')['default']
     FileUrlsPreviewDialog: typeof import('./src/components/FileUrlsPreviewDialog.vue')['default']
     FirmFormFields: typeof import('./src/components/share/FirmFormFields.vue')['default']
-    FloatLabel: typeof import('primevue/floatlabel')['default']
     FormSectionCard: typeof import('./src/components/FormSectionCard.vue')['default']
     GenericChartPanel: typeof import('./src/components/GenericChartPanel.vue')['default']
     IconField: typeof import('primevue/iconfield')['default']
