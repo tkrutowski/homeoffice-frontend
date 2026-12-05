@@ -1,73 +1,42 @@
 <script setup lang="ts">
-  import { useUsersStore } from '@/stores/users';
-  import { useAuthorizationStore } from '@/stores/authorization';
-  import { useRoute } from 'vue-router';
   import { computed, onMounted, ref, watch } from 'vue';
-  import OfficeButton from '@/components/OfficeButton.vue';
-  import router from '@/router';
-  import OfficeIconButton from '@/components/OfficeIconButton.vue';
-  import type { UserName } from '@/types/User';
-  import { useFeeQuery, useFeeFrequencyTypesQuery } from '@/features/finance/fees/queries/useFeesQueries';
-  import { useCreateFeeMutation, useUpdateFeeMutation } from '@/features/finance/fees/queries/useFeesMutations';
-  import { cloneFee } from '@/features/finance/_shared/cloneEntities';
-  import { useFirmsStore } from '@/stores/firms';
+  import { useRoute, useRouter } from 'vue-router';
   import { useToast } from 'primevue/usetoast';
-  import type { Firm } from '@/types/Firm';
-  import type { Fee, FeeFrequency } from '@/features/finance/fees/types';
-  import FormSectionCard from '@/components/FormSectionCard.vue';
+  import type { AxiosError } from 'axios';
   import TheMenuFinance from '@/features/finance/_shared/TheMenuFinance.vue';
   import MainPageShell from '@/components/layout/MainPageShell.vue';
-  import { UtilsService } from '@/service/UtilsService';
-  import type { AxiosError } from 'axios';
-  import { PaymentStatus } from '@/features/finance/payments/types';
   import AddFirmDialog from '@/components/share/AddFirmDialog.vue';
-  import {
-    UserIcon,
-    BuildingOffice2Icon,
-    CalendarDaysIcon,
-    BanknotesIcon,
-    CreditCardIcon,
-    InformationCircleIcon,
-    CalculatorIcon,
-    DocumentTextIcon,
-  } from '@heroicons/vue/24/outline';
+  import NamedEntityAutoComplete from '@/features/finance/_shared/NamedEntityAutoComplete.vue';
+  import { UtilsService } from '@/service/UtilsService';
+  import { ptDatePickerField, ptFieldInputText, ptTextareaField } from '@/config/formFieldPt';
+  import type { Firm } from '@/types/Firm';
+  import type { UserName } from '@/types/User';
+  import { useUsersStore } from '@/stores/users';
+  import { useFirmsStore } from '@/stores/firms';
+  import { useAuthorizationStore } from '@/stores/authorization';
+  import type { Fee, FeeFrequency } from '@/features/finance/fees/types';
+  import { PaymentStatus } from '@/features/finance/payments/types';
+  import { useFeeFrequencyTypesQuery, useFeeQuery } from '@/features/finance/fees/queries/useFeesQueries';
+  import { useCreateFeeMutation, useUpdateFeeMutation } from '@/features/finance/fees/queries/useFeesMutations';
+  import { cloneFee } from '@/features/finance/_shared/cloneEntities';
 
+  /**
+   * Formularz opłaty: nowa (`Fee`, isEdit=false), edycja (isEdit=true), kopia (`?copyFromId=` - dane źródła bez id
+   * i rat). Pola: nazwa, firma (z „＋ Dodaj firmę”), jak często (pigułki z `GET /fee/frequency`), kwota JEDNEJ wpłaty,
+   * liczba wpłat, daty, osoba; ramka „Harmonogram” - podgląd N × kwota, razem i terminy (co `frequencyNumber`
+   * miesięcy od pierwszej wpłaty; raty generuje backend przy zapisie). Nr umowy, nr konta i informacje w zwijanej
+   * sekcji. W edycji częstotliwość, liczba wpłat, kwota i pierwsza wpłata zablokowane. Telefon: meta `mobileFormPage`.
+   */
+  const route = useRoute();
+  const router = useRouter();
+  const toast = useToast();
   const userStore = useUsersStore();
   const firmStore = useFirmsStore();
   const authorizationStore = useAuthorizationStore();
-  const route = useRoute();
-  const toast = useToast();
-  const selectedUser = ref<UserName | null>(null);
-  const selectedFirm = ref<Firm | null>(null);
-  const selectedFeeFrequency = ref<FeeFrequency | null>(null);
-
-  // Bez uprawnienia READ_ALL użytkownik może wybrać (i widzieć) tylko siebie — pole jest wtedy zablokowane.
-  const canSelectAnyUser = computed(() => authorizationStore.hasAccessFinanceFeeReadAll);
-  const userSelectOptions = computed(() =>
-    canSelectAnyUser.value ? userStore.userNames : userStore.loggedUserName ? [userStore.loggedUserName] : []
-  );
-
-  /** Zwraca użytkownika do ustawienia w formularzu — bez READ_ALL zawsze wymusza zalogowanego użytkownika. */
-  function resolveSelectedUser(idUser: number): UserName | null {
-    if (!canSelectAnyUser.value) {
-      const loggedUser = userStore.loggedUserName;
-      fee.value.idUser = loggedUser ? loggedUser.id : 0;
-      return loggedUser;
-    }
-    return userStore.getUserName(idUser);
-  }
-
-  const isEdit = ref<boolean>(false);
-  const copyFromId = computed(() => {
-    const value = route.query.copyFromId;
-    return value ? Number(value as string) : null;
-  });
-  const feeId = computed(() => copyFromId.value ?? Number(route.params.feeId as string));
-  const feeQueryEnabled = computed(() => isEdit.value || copyFromId.value !== null);
-  const feeQuery = useFeeQuery(feeId, feeQueryEnabled);
+  const frequencyQuery = useFeeFrequencyTypesQuery();
+  const frequencies = computed<FeeFrequency[]>(() => frequencyQuery.data.value ?? []);
   const createFeeMutation = useCreateFeeMutation();
   const updateFeeMutation = useUpdateFeeMutation();
-  const feeFrequencyTypesQuery = useFeeFrequencyTypesQuery();
 
   const fee = ref<Fee>({
     id: 0,
@@ -85,622 +54,437 @@
     otherInfo: '',
     installmentList: [],
   });
+  const selectedFirm = ref<Firm | null>(null);
+  watch(selectedFirm, firm => (fee.value.firm = firm));
 
-  const btnShowBusy = ref<boolean>(false);
-  const btnSaveDisabled = ref<boolean>(false);
-
-  const isSaveBtnDisabled = computed(() => {
-    return (
-      feeFrequencyTypesQuery.isFetching.value ||
-      feeQuery.isFetching.value ||
-      userStore.loadingUserNames ||
-      userStore.loadingLoggedUserName ||
-      firmStore.loadingFirms ||
-      btnSaveDisabled.value
-    );
+  // ===== Tryb =====
+  const isEdit = computed(() => route.params.isEdit === 'true');
+  const copyFromId = computed(() => {
+    const value = route.query.copyFromId;
+    return value ? Number(value as string) : null;
   });
-  //
-  //AUTO COMPLETE
-  //
-  const filteredFirms = ref<Firm[]>([]);
-  const searchFirm = (event: { query: string }) => {
-    filteredFirms.value = firmStore.firms.filter((firm: Firm) => {
-      return firm.name.toLowerCase().includes(event.query.toLowerCase());
-    });
-  };
-  watch(selectedFirm, (newFirm: Firm | null) => {
-    fee.value.firm = newFirm;
+  const isCopy = computed(() => copyFromId.value !== null);
+  const feeId = computed(() => copyFromId.value ?? Number(route.params.feeId as string));
+  const title = computed(() => (isEdit.value ? 'Edycja opłaty' : isCopy.value ? 'Nowa opłata (kopia)' : 'Nowa opłata'));
+
+  // ===== Osoba =====
+  const canSelectAnyUser = computed(() => authorizationStore.hasAccessFinanceFeeReadAll);
+  const myId = computed(() => userStore.loggedUserName?.id ?? 0);
+  const personOptions = computed(() => {
+    if (!canSelectAnyUser.value) return [];
+    const others = userStore.userNames
+      .filter((u: UserName) => u.id !== myId.value)
+      .map((u: UserName) => ({ id: u.id, label: u.firstName || u.lastName }));
+    return [{ id: myId.value, label: 'Ja' }, ...others];
   });
-  //
-  //SAVE
-  //
-  function saveFee() {
-    submitted.value = true;
-    if (isEdit.value) {
-      editFee();
-    } else {
-      newFee();
-    }
+  function ensureOwner() {
+    if (!canSelectAnyUser.value || fee.value.idUser === 0) fee.value.idUser = myId.value;
   }
 
-  //
-  //---------------------------------------------------------NEW FEE----------------------------------------------
-  //
-  async function newFee() {
-    console.log('newFee()');
-    if (isNotValid()) {
-      showError('Uzupełnij brakujące elementy');
-    } else {
-      // btnSaveDisabled.value = true;
-      btnShowBusy.value = true;
-      btnSaveDisabled.value = true;
-      await createFeeMutation
-        .mutateAsync(fee.value)
-        .then(() => {
-          toast.add({
-            severity: 'success',
-            summary: 'Potwierdzenie',
-            detail: 'Zapisano opłatę: ' + fee.value?.name,
-            life: 3000,
-          });
-          btnShowBusy.value = false;
-          setTimeout(() => {
-            router.push({ name: 'Fees' });
-          }, 3000);
-        })
-        .catch((reason: AxiosError) => {
-          toast.add({
-            severity: 'error',
-            summary: reason?.message,
-            detail: 'Błąd podczas zapisywania opłaty: ' + fee.value?.name,
-            life: 3000,
-          });
-        })
-        .finally(() => {
-          btnSaveDisabled.value = false;
-          btnShowBusy.value = false;
-        });
-    }
-  }
+  // ===== Dane =====
+  const feeQuery = useFeeQuery(feeId, () => isEdit.value || isCopy.value);
+  // `immediate`: opłata bywa już w cache (wejście z listy / harmonogramu) - bez tego formularz zostałby pusty.
+  watch(
+    () => feeQuery.data.value,
+    data => {
+      if (!data) return;
+      const cloned = cloneFee(data);
+      // Kopia: nowa opłata (id 0) bez rat - backend wygeneruje je od nowa.
+      fee.value = isCopy.value ? { ...cloned, id: 0, installmentList: [], feeStatus: PaymentStatus.TO_PAY } : cloned;
+      selectedFirm.value = fee.value.firm;
+      ensureOwner();
+    },
+    { immediate: true }
+  );
+  const copySourceName = computed(() => (isCopy.value ? (feeQuery.data.value?.name ?? '') : ''));
 
-  //
-  //-----------------------------------------------------EDIT FEE------------------------------------------------
-  //
-  async function editFee() {
-    if (isNotValid()) {
-      showError('Uzupełnij brakujące elementy');
-    } else {
-      btnSaveDisabled.value = true;
-      console.log('editFee()');
-      await updateFeeMutation
-        .mutateAsync(fee.value)
-        .then(() => {
-          toast.add({
-            severity: 'success',
-            summary: 'Potwierdzenie',
-            detail: 'Zaaktualizowano opłatę: ' + fee.value?.name,
-            life: 3000,
-          });
-          setTimeout(() => {
-            router.push({ name: 'Fees' });
-          }, 3000);
-        })
-        .catch((reason: AxiosError) => {
-          toast.add({
-            severity: 'error',
-            summary: reason?.message,
-            detail: 'Błąd podczas aktualizowania opłaty: ' + fee.value?.name,
-            life: 3000,
-          });
-        })
-        .finally(() => {
-          btnSaveDisabled.value = false;
-          btnShowBusy.value = false;
-        });
-    }
-  }
-
-  //---------------------------------------------MOUNTED--------------------------------------------
+  const loadingDictionaries = ref(true);
   onMounted(async () => {
-    console.log('onMounted GET');
     await Promise.all([
       userStore.userNames.length === 0 ? userStore.getUserNamesFromDb() : Promise.resolve(),
       userStore.loggedUserName ? Promise.resolve() : userStore.getLoggedUserNameFromDb(),
+      firmStore.firms.length === 0 ? firmStore.getFirmsFromDb() : Promise.resolve(),
     ]);
-    if (firmStore.firms.length === 0) firmStore.getFirmsFromDb();
-    isEdit.value = route.params.isEdit === 'true';
-    if (!isEdit.value && copyFromId.value === null) {
-      selectedUser.value = resolveSelectedUser(fee.value.idUser);
-    } else if (feeQuery.data.value) {
-      // Dane z cache wypełniły formularz przed wczytaniem listy użytkowników - uzupełnij osobę.
-      selectedUser.value = resolveSelectedUser(fee.value.idUser);
-    }
+    ensureOwner();
+    loadingDictionaries.value = false;
   });
 
-  watch(
-    () => feeQuery.data.value,
-    (data: Fee | null | undefined) => {
-      if (!data) return;
-      if (copyFromId.value !== null) {
-        // Kopiuj dane z opłaty źródłowej, ale resetuj ID i listy
-        const cloned = cloneFee(data);
-        fee.value = {
-          ...cloned,
-          id: 0, // Nowa opłata musi mieć ID = 0
-          installmentList: [], // Czyścimy listę rat - będą wygenerowane na nowo
-        };
-      } else {
-        fee.value = cloneFee(data);
-      }
-      selectedFirm.value = fee.value.firm;
-      selectedUser.value = resolveSelectedUser(fee.value.idUser);
-      selectedFeeFrequency.value = fee.value.feeFrequency;
-    },
-    // `immediate`: opłata bywa już w cache (np. wejście ze strony harmonogramu) - wtedy dane się nie zmieniają
-    // i bez tego formularz zostałby pusty.
-    { immediate: true }
-  );
-
-  //
-  //------------------------------------------------ERROR----------------------------------------------------------
-  //
-  const submitted = ref(false);
-
-  const showError = (msg: string) => {
-    toast.add({
-      severity: 'error',
-      summary: 'Error Message',
-      detail: msg,
-      life: 3000,
-    });
-  };
-  const isNotValid = () => {
-    return (
-      showErrorName() ||
-      showErrorUser() ||
-      showErrorFirm() ||
-      showErrorFeeFrequency() ||
-      showErrorNumber() ||
-      showErrorAmount() ||
-      showErrorAccountNumber() ||
-      showErrorFirstDate() ||
-      showErrorDate()
-    );
-  };
-  const showErrorName = () => {
-    return submitted.value && fee.value.name.length === 0;
-  };
-  const showErrorUser = () => {
-    return submitted.value && fee.value.idUser === 0;
-  };
-  const showErrorFirm = () => {
-    return submitted.value && !fee.value.firm;
-  };
-  const showErrorFeeFrequency = () => {
-    return submitted.value && !fee.value.feeFrequency;
-  };
-  const showErrorNumber = () => {
-    return submitted.value && fee.value.feeNumber.length === 0;
-  };
-  const showErrorAmount = () => {
-    return submitted.value && fee.value.amount <= 0;
-  };
-  const showErrorAccountNumber = () => {
-    //todo zrobić regex
-    return submitted.value && fee.value.accountNumber.length === 0;
-  };
-  const showErrorDate = () => {
-    return submitted.value && !fee.value.date;
-  };
-  const showErrorFirstDate = () => {
-    return submitted.value && !fee.value.firstPaymentDate;
-  };
-
-  //
-  //----------------------------------------------NEW FIRM-------------------------------
-  //
-  const showNewFirmModal = ref<boolean>(false);
-
+  // ===== Firma =====
+  const showNewFirmModal = ref(false);
+  const newFirmName = ref('');
+  function openAddFirm(text: string) {
+    newFirmName.value = text;
+    showNewFirmModal.value = true;
+  }
   async function newFirm(firm: Firm) {
-    console.log('newFirm()', firm);
     showNewFirmModal.value = false;
-    await firmStore
-      .addFirmDb(firm)
-      .then(() => {
-        toast.add({
-          severity: 'success',
-          summary: 'Potwierdzenie',
-          detail: 'Dodano firmę: ' + firm.name,
-          life: 3000,
-        });
-      })
-      .catch((reason: AxiosError) => {
-        console.error(reason);
-        toast.add({
-          severity: 'error',
-          summary: 'Błąd podczas dodawania firmy.',
-          detail: (reason?.response?.data as { message: string }).message,
-          life: 5000,
-        });
+    try {
+      await firmStore.addFirmDb(firm);
+      selectedFirm.value = firmStore.firms[firmStore.firms.length - 1] ?? null;
+      toast.add({ severity: 'success', summary: 'Dodano firmę', detail: firm.name, life: 3000 });
+    } catch (error) {
+      const reason = error as AxiosError<{ message?: string }>;
+      toast.add({
+        severity: 'error',
+        summary: 'Błąd podczas dodawania firmy',
+        detail: reason?.response?.data?.message ?? reason?.message,
+        life: 5000,
       });
+    }
   }
 
-  const ptFieldInputText = {
-    root: {
-      class:
-        'w-full rounded-lg border border-surface-300 bg-surface-0 text-surface-900 placeholder:text-surface-500 ' +
-        'enabled:focus:border-primary enabled:focus:shadow-none enabled:focus:ring-0 ' +
-        'dark:border-surface-600 dark:bg-surface-950 dark:text-surface-0 dark:placeholder:text-surface-400',
-    },
-  };
+  // ===== Podgląd harmonogramu =====
+  const scheduleDates = computed(() => {
+    const first = fee.value.firstPaymentDate;
+    const n = Number(fee.value.numberOfPayments) || 0;
+    const step = fee.value.feeFrequency?.frequencyNumber ?? 0;
+    if (!first || n < 1 || step < 1) return [];
+    return Array.from(
+      { length: n },
+      (_, k) => new Date(first.getFullYear(), first.getMonth() + k * step, first.getDate())
+    );
+  });
+  const scheduleTotal = computed(() => (Number(fee.value.numberOfPayments) || 0) * (Number(fee.value.amount) || 0));
+  const shortDate = (d: Date) => d.toLocaleDateString('pl-PL', { day: 'numeric', month: 'short', year: 'numeric' });
+  const scheduleDatesText = computed(() => {
+    const dates = scheduleDates.value;
+    if (dates.length === 0) return '';
+    if (dates.length <= 4) return dates.map(shortDate).join(', ');
+    return `${shortDate(dates[0])}, ${shortDate(dates[1])} … ${shortDate(dates[dates.length - 1])}`;
+  });
+  const paymentsLabel = (n: number) =>
+    n === 1 ? '1 wpłata' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? `${n} wpłaty` : `${n} wpłat`;
 
-  const ptSelectInField = {
-    root: {
-      class: 'flex-1 rounded-none border-0 shadow-none',
-    },
-    label: {
-      class: 'border-0 bg-transparent text-surface-900 dark:text-surface-0',
-    },
-    dropdown: {
-      class: 'border-0 bg-transparent text-surface-500 dark:text-surface-400',
-    },
-  };
+  // ===== Walidacja i zapis =====
+  const submitted = ref(false);
+  const errors = computed(() => ({
+    name: fee.value.name.trim().length === 0,
+    user: !fee.value.idUser,
+    firm: !fee.value.firm,
+    frequency: !fee.value.feeFrequency,
+    number: fee.value.feeNumber.trim().length === 0,
+    amount: !(fee.value.amount > 0),
+    account: fee.value.accountNumber.trim().length === 0,
+    date: !fee.value.date,
+    firstDate: !fee.value.firstPaymentDate,
+  }));
+  const showError = (key: keyof typeof errors.value) => submitted.value && errors.value[key];
+  /** Zwijana sekcja (nr umowy, nr konta) - rozwijana po próbie zapisu, gdy jej pola mają błąd. */
+  const moreOpen = ref(false);
+  const saving = ref(false);
+  const busy = computed(
+    () =>
+      saving.value ||
+      loadingDictionaries.value ||
+      frequencyQuery.isPending.value ||
+      ((isEdit.value || isCopy.value) && feeQuery.isPending.value)
+  );
 
-  const ptAutoCompleteInField = {
-    root: {
-      class: 'flex min-w-0 flex-1 rounded-none border-0 bg-transparent shadow-none',
-    },
-    pcInputText: {
-      root: {
-        class:
-          'w-full rounded-none border-0 bg-transparent text-surface-900 shadow-none ' +
-          'enabled:focus:border-transparent enabled:focus:shadow-none enabled:focus:ring-0 ' +
-          'dark:border-surface-600 dark:bg-surface-950 dark:text-surface-0 dark:placeholder:text-surface-400',
-      },
-    },
-    dropdown: {
-      class:
-        'border-0 bg-transparent text-surface-500 hover:text-surface-900 dark:text-surface-400 dark:hover:text-surface-0',
-    },
-  };
+  function goBack() {
+    if (window.history.state?.back) router.back();
+    else void router.push({ name: 'Fees' });
+  }
 
-  const ptDatePickerField = {
-    root: {
-      class: 'w-full',
-    },
-    pcInputText: {
-      root: {
-        class:
-          'w-full rounded-lg border border-surface-300 bg-surface-0 text-surface-900 ' +
-          'enabled:focus:border-primary enabled:focus:shadow-none enabled:focus:ring-0 ' +
-          'dark:border-surface-600 dark:bg-surface-950 dark:text-surface-0',
-      },
-    },
-  };
+  async function save() {
+    submitted.value = true;
+    if (Object.values(errors.value).some(Boolean)) {
+      if (errors.value.number || errors.value.account) moreOpen.value = true;
+      toast.add({ severity: 'error', summary: 'Uzupełnij brakujące pola', life: 3000 });
+      return;
+    }
+    saving.value = true;
+    const name = fee.value.name;
+    try {
+      if (isEdit.value) {
+        await updateFeeMutation.mutateAsync(fee.value);
+        toast.add({ severity: 'success', summary: 'Zapisano zmiany', detail: name, life: 3000 });
+        goBack();
+      } else {
+        await createFeeMutation.mutateAsync(fee.value);
+        toast.add({ severity: 'success', summary: 'Zapisano opłatę', detail: name, life: 3000 });
+        void router.push({ name: 'Fees' });
+      }
+    } catch (error) {
+      const reason = error as AxiosError<{ message?: string }>;
+      toast.add({
+        severity: 'error',
+        summary: 'Błąd podczas zapisywania opłaty',
+        detail: reason?.response?.data?.message ?? reason?.message,
+        life: 5000,
+      });
+    } finally {
+      saving.value = false;
+    }
+  }
 
-  const ptInputNumberAmount = {
-    root: {
-      class: 'min-w-0 flex-1 rounded-none border-0 bg-transparent shadow-none',
-    },
-    pcInputText: {
-      root: {
-        class:
-          'w-full border-0 bg-transparent text-surface-900 shadow-none ' +
-          'enabled:focus:border-transparent enabled:focus:shadow-none enabled:focus:ring-0 ' +
-          'dark:border-surface-600 dark:bg-surface-950 dark:text-surface-0 dark:placeholder:text-surface-400',
-      },
-    },
-  };
+  function onMoreToggle(event: Event) {
+    moreOpen.value = (event.target as HTMLDetailsElement).open;
+  }
 
-  const ptInputMaskField = {
-    root: {
-      class:
-        'w-full rounded-lg border border-surface-300 bg-surface-0 text-surface-900 placeholder:text-surface-500 ' +
-        'enabled:focus:border-primary enabled:focus:shadow-none enabled:focus:ring-0 ' +
-        'dark:border-surface-600 dark:bg-surface-950 dark:text-surface-0 dark:placeholder:text-surface-400',
-    },
-  };
-
-  const ptTextareaField = {
-    root: {
-      class:
-        'w-full min-h-32 resize-y rounded-lg border border-surface-300 bg-surface-0 py-3 text-surface-900 ' +
-        'placeholder:text-surface-500 enabled:focus:border-primary enabled:focus:shadow-none enabled:focus:ring-0 ' +
-        'dark:border-surface-600 dark:bg-surface-950 dark:text-surface-0 dark:placeholder:text-surface-400',
-    },
-  };
+  const labelClass = 'text-sm font-semibold text-surface-800 dark:text-surface-100';
+  const errorTextClass = 'text-sm text-red-600 dark:text-red-400';
+  const chipClass = (active: boolean) =>
+    active
+      ? 'border-primary bg-primary/10 font-semibold text-primary'
+      : 'border-surface-300 text-surface-700 hover:border-surface-400 dark:border-surface-600 dark:text-surface-300 dark:hover:border-surface-500';
+  const currencyProps = { mode: 'currency', currency: 'PLN', locale: 'pl-PL' } as const;
 </script>
 
 <template>
-  <AddFirmDialog v-model:visible="showNewFirmModal" @save="newFirm" @cancel="showNewFirmModal = false" />
+  <AddFirmDialog
+    v-model:visible="showNewFirmModal"
+    :default-name="newFirmName"
+    @save="newFirm"
+    @cancel="showNewFirmModal = false"
+  />
 
   <MainPageShell>
     <template #top>
       <TheMenuFinance />
+      <header
+        class="flex h-14 items-center gap-1 border-b border-surface-200 bg-surface-0 px-1 md:hidden dark:border-surface-700 dark:bg-surface-900"
+      >
+        <Button icon="pi pi-arrow-left" text rounded severity="secondary" aria-label="Wstecz" @click="goBack" />
+        <span class="min-w-0 flex-1 truncate text-base font-semibold text-surface-900 dark:text-surface-0">
+          {{ title }}
+        </span>
+      </header>
     </template>
 
-    <div class="min-h-0 w-full bg-surface-100 px-4 py-6 dark:bg-surface-950 sm:py-8">
-      <form class="mx-auto max-w-4xl" @submit.stop.prevent="saveFee">
-        <div
-          class="rounded-xl border border-surface-200 bg-surface-0 p-6 shadow-xs dark:border-surface-700 dark:bg-surface-900 dark:shadow-none sm:p-8"
+    <form
+      class="mx-auto flex w-full max-w-180 flex-col gap-4 px-4 py-5 md:px-6 md:py-6"
+      novalidate
+      @submit.prevent="save"
+    >
+      <div class="hidden flex-col gap-3 md:flex">
+        <button
+          type="button"
+          class="inline-flex items-center gap-1.5 self-start text-sm font-medium text-surface-600 hover:text-primary dark:text-surface-400"
+          @click="goBack"
         >
-          <div class="mb-8 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-            <h1
-              class="min-w-0 flex-1 text-left text-2xl font-medium tracking-tight text-surface-900 dark:text-surface-0 sm:text-3xl"
+          <i class="pi pi-arrow-left text-xs" aria-hidden="true" />
+          Wstecz
+        </button>
+        <h1 class="m-0 text-2xl font-bold tracking-tight text-surface-900 dark:text-surface-0">{{ title }}</h1>
+      </div>
+
+      <p
+        v-if="copySourceName"
+        class="m-0 rounded-xl bg-blue-50 px-4 py-3 text-sm text-blue-800 dark:bg-blue-950/40 dark:text-blue-200"
+      >
+        Skopiowano z „{{ copySourceName }}” - zmień daty i kwotę.
+      </p>
+
+      <section
+        class="flex flex-col gap-4 rounded-2xl border border-surface-200 bg-surface-0 p-4 md:p-5 dark:border-surface-700 dark:bg-surface-900"
+      >
+        <div class="flex flex-col gap-1.5">
+          <label :class="labelClass" for="fee-name">Nazwa</label>
+          <InputText
+            id="fee-name"
+            v-model="fee.name"
+            :invalid="showError('name')"
+            :pt="ptFieldInputText"
+            class="h-11"
+          />
+          <small v-if="showError('name')" :class="errorTextClass">Podaj nazwę opłaty.</small>
+        </div>
+
+        <div class="flex flex-col gap-1.5">
+          <label :class="labelClass" for="fee-firm">Firma</label>
+          <NamedEntityAutoComplete
+            v-model="selectedFirm"
+            input-id="fee-firm"
+            :options="firmStore.firms"
+            add-label="firmę"
+            placeholder="Wybierz albo wpisz firmę"
+            :invalid="showError('firm')"
+            @add="openAddFirm"
+          />
+          <small v-if="showError('firm')" :class="errorTextClass">Wybierz firmę.</small>
+        </div>
+
+        <div class="flex flex-col gap-1.5">
+          <span id="fee-frequency-label" :class="labelClass">Jak często</span>
+          <div v-if="frequencyQuery.isPending.value" class="grid grid-cols-3 gap-1.5">
+            <Skeleton v-for="n in 3" :key="n" height="2.5rem" border-radius="999px" />
+          </div>
+          <div
+            v-else
+            role="radiogroup"
+            aria-labelledby="fee-frequency-label"
+            class="grid grid-cols-2 gap-1.5 sm:grid-cols-3"
+          >
+            <button
+              v-for="frequency in frequencies"
+              :key="frequency.name"
+              type="button"
+              role="radio"
+              :aria-checked="fee.feeFrequency?.name === frequency.name"
+              :disabled="isEdit"
+              class="min-h-11 rounded-full border px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60"
+              :class="[
+                chipClass(fee.feeFrequency?.name === frequency.name),
+                showError('frequency') ? 'border-red-500! dark:border-red-400!' : '',
+              ]"
+              @click="fee.feeFrequency = frequency"
             >
-              {{
-                isEdit ? `Edycja opłaty: ${fee?.name}` : route.query.copyFromId ? 'Nowa opłata (kopia)' : 'Nowa opłata'
-              }}
-            </h1>
-            <div class="flex shrink-0 items-center gap-2 sm:justify-end">
-              <OfficeIconButton
-                title="Powrót do listy opłat"
-                class="text-orange-500"
-                @click="() => $router.push({ name: 'Fees' })"
-              >
-                <template #icon>
-                  <CalendarDaysIcon aria-hidden="true" />
-                </template>
-              </OfficeIconButton>
-            </div>
+              {{ frequency.viewName }}
+            </button>
           </div>
+          <small v-if="showError('frequency')" :class="errorTextClass">Wybierz, jak często płacisz.</small>
+        </div>
 
-          <div class="flex flex-col gap-6">
-            <FormSectionCard title="Informacje ogólne" :icon="InformationCircleIcon">
-              <div class="flex flex-col gap-5">
-                <div class="flex flex-col gap-2">
-                  <label class="text-sm text-surface-600 dark:text-surface-400" for="fee-name">Nazwa</label>
-                  <InputText
-                    id="fee-name"
-                    v-model="fee.name"
-                    maxlength="50"
-                    :pt="ptFieldInputText"
-                    :class="{ 'p-invalid': showErrorName() }"
-                  />
-                  <small class="min-h-5 text-sm text-red-600 dark:text-red-400">{{
-                    showErrorName() ? 'Pole jest wymagane.' : '\u00a0'
-                  }}</small>
-                </div>
-
-                <div class="grid grid-cols-1 gap-5 lg:grid-cols-2">
-                  <div class="flex flex-col gap-2">
-                    <label class="text-sm text-surface-600 dark:text-surface-400" for="fee-user"
-                      >Wybierz użytkownika</label
-                    >
-                    <div
-                      class="flex min-h-11 overflow-hidden rounded-lg border border-surface-300 bg-surface-0 transition-colors focus-within:border-primary dark:border-surface-600 dark:bg-surface-900"
-                      :class="{ 'border-red-500 dark:border-red-400': showErrorUser() }"
-                    >
-                      <div
-                        class="flex shrink-0 items-center border-r border-surface-300 px-3 text-surface-500 dark:border-surface-600 dark:text-surface-400"
-                      >
-                        <UserIcon class="h-5 w-5" aria-hidden="true" />
-                      </div>
-                      <Select
-                        id="fee-user"
-                        v-model="selectedUser"
-                        data-key="id"
-                        :pt="ptSelectInField"
-                        :options="userSelectOptions"
-                        :option-label="user => user.firstName + ' ' + user.lastName"
-                        placeholder="Wybierz użytkownika"
-                        :loading="userStore.loadingUserNames || userStore.loadingLoggedUserName"
-                        :disabled="!canSelectAnyUser"
-                        required
-                        @change="fee.idUser = selectedUser ? selectedUser.id : 0"
-                      />
-                    </div>
-                    <small class="min-h-5 text-sm text-red-600 dark:text-red-400">{{
-                      showErrorUser() ? 'Pole jest wymagane.' : '\u00a0'
-                    }}</small>
-                  </div>
-
-                  <div class="flex flex-col gap-2">
-                    <label class="text-sm text-surface-600 dark:text-surface-400" for="fee-firm">Wybierz firmę</label>
-                    <div class="flex flex-col gap-3 sm:flex-row sm:items-stretch">
-                      <div
-                        class="flex min-h-11 min-w-0 flex-1 overflow-hidden rounded-lg border border-surface-300 bg-surface-0 transition-colors focus-within:border-primary dark:border-surface-600 dark:bg-surface-900"
-                        :class="{ 'border-red-500 dark:border-red-400': showErrorFirm() }"
-                      >
-                        <div
-                          class="flex shrink-0 items-center border-r border-surface-300 px-3 text-surface-500 dark:border-surface-600 dark:text-surface-400"
-                        >
-                          <BuildingOffice2Icon class="h-5 w-5" aria-hidden="true" />
-                        </div>
-                        <AutoComplete
-                          id="fee-firm"
-                          v-model="selectedFirm"
-                          :pt="ptAutoCompleteInField"
-                          input-class="w-full"
-                          dropdown
-                          force-selection
-                          :invalid="showErrorFirm()"
-                          :suggestions="filteredFirms"
-                          option-label="name"
-                          placeholder="Wybierz firmę"
-                          :loading="firmStore.loadingFirms"
-                          @complete="searchFirm"
-                        />
-                      </div>
-                      <OfficeIconButton
-                        title="Dodaj firmę"
-                        :icon="firmStore.loadingFirms ? 'pi pi-spin pi-spinner' : 'pi pi-plus'"
-                        class="text-orange-500"
-                        @click="showNewFirmModal = true"
-                      />
-                    </div>
-                    <small class="min-h-5 text-sm text-red-600 dark:text-red-400">{{
-                      showErrorFirm() ? 'Pole jest wymagane.' : '\u00a0'
-                    }}</small>
-                  </div>
-                </div>
-
-                <div class="grid grid-cols-1 gap-5 lg:grid-cols-2">
-                  <div class="flex flex-col gap-2">
-                    <label class="text-sm text-surface-600 dark:text-surface-400" for="fee-number">Numer umowy</label>
-                    <InputText
-                      id="fee-number"
-                      v-model="fee.feeNumber"
-                      maxlength="50"
-                      :pt="ptFieldInputText"
-                      :class="{ 'p-invalid': showErrorNumber() }"
-                    />
-                    <small class="min-h-5 text-sm text-red-600 dark:text-red-400">{{
-                      showErrorNumber() ? 'Pole jest wymagane.' : '\u00a0'
-                    }}</small>
-                  </div>
-                  <div class="flex flex-col gap-2">
-                    <label class="text-sm text-surface-600 dark:text-surface-400" for="fee-date">Z datą</label>
-                    <DatePicker
-                      id="fee-date"
-                      v-model="fee.date"
-                      :pt="ptDatePickerField"
-                      show-icon
-                      date-format="yy-mm-dd"
-                      :invalid="showErrorDate()"
-                    />
-                    <small class="min-h-5 text-sm text-red-600 dark:text-red-400">{{
-                      showErrorDate() ? 'Pole jest wymagane.' : '\u00a0'
-                    }}</small>
-                  </div>
-                </div>
-              </div>
-            </FormSectionCard>
-
-            <FormSectionCard title="Szczegóły płatności" :icon="CalculatorIcon">
-              <div class="flex flex-col gap-5">
-                <div class="grid grid-cols-1 gap-5 xl:grid-cols-3">
-                  <div class="flex flex-col gap-2">
-                    <label class="text-sm text-surface-600 dark:text-surface-400" for="fee-frequency"
-                      >Częstotliwość opłat</label
-                    >
-                    <div
-                      class="flex min-h-11 overflow-hidden rounded-lg border border-surface-300 bg-surface-0 transition-colors focus-within:border-primary dark:border-surface-600 dark:bg-surface-900"
-                      :class="{ 'border-red-500 dark:border-red-400': showErrorFeeFrequency() }"
-                    >
-                      <div
-                        class="flex shrink-0 items-center border-r border-surface-300 px-3 text-surface-500 dark:border-surface-600 dark:text-surface-400"
-                      >
-                        <CreditCardIcon class="h-5 w-5" aria-hidden="true" />
-                      </div>
-                      <Select
-                        id="fee-frequency"
-                        v-model="selectedFeeFrequency"
-                        data-key="name"
-                        :pt="ptSelectInField"
-                        :options="feeFrequencyTypesQuery.data.value ?? []"
-                        option-label="viewName"
-                        placeholder="Wybierz..."
-                        :disabled="isEdit"
-                        :loading="feeFrequencyTypesQuery.isFetching.value"
-                        @change="fee.feeFrequency = selectedFeeFrequency ? selectedFeeFrequency : null"
-                      />
-                    </div>
-                    <small class="min-h-5 text-sm text-red-600 dark:text-red-400">{{
-                      showErrorFeeFrequency() ? 'Pole jest wymagane.' : '\u00a0'
-                    }}</small>
-                  </div>
-
-                  <div class="flex flex-col gap-2">
-                    <label class="text-sm text-surface-600 dark:text-surface-400" for="fee-count">Ilość opłat</label>
-                    <InputNumber
-                      id="fee-count"
-                      v-model="fee.numberOfPayments"
-                      :pt="ptFieldInputText"
-                      mode="decimal"
-                      show-buttons
-                      :min="1"
-                      :max="84"
-                      :disabled="isEdit"
-                    />
-                    <small class="min-h-5 text-sm text-surface-500 dark:text-surface-400">&nbsp;</small>
-                  </div>
-
-                  <div class="flex flex-col gap-2">
-                    <label class="text-sm text-surface-600 dark:text-surface-400" for="fee-amount">Kwota opłaty</label>
-                    <div
-                      class="flex min-h-11 overflow-hidden rounded-lg border border-surface-300 bg-surface-0 transition-colors focus-within:border-primary dark:border-surface-600 dark:bg-surface-900"
-                      :class="{ 'border-red-500 dark:border-red-400': showErrorAmount() }"
-                    >
-                      <div
-                        class="flex shrink-0 items-center border-r border-surface-300 px-3 text-surface-500 dark:border-surface-600 dark:text-surface-400"
-                      >
-                        <BanknotesIcon class="h-5 w-5" aria-hidden="true" />
-                      </div>
-                      <InputNumber
-                        id="fee-amount"
-                        v-model="fee.amount"
-                        :pt="ptInputNumberAmount"
-                        input-class="w-full"
-                        :invalid="showErrorAmount()"
-                        :min-fraction-digits="2"
-                        :max-fraction-digits="2"
-                        :disabled="isEdit"
-                        mode="currency"
-                        currency="PLN"
-                        locale="pl-PL"
-                        @focus="UtilsService.selectText"
-                      />
-                    </div>
-                    <small class="min-h-5 text-sm text-red-600 dark:text-red-400">{{
-                      showErrorAmount() ? 'Pole jest wymagane.' : '\u00a0'
-                    }}</small>
-                  </div>
-                </div>
-
-                <div class="grid grid-cols-1 gap-5 lg:grid-cols-2">
-                  <div class="flex flex-col gap-2">
-                    <label class="text-sm text-surface-600 dark:text-surface-400" for="fee-account">Nr konta</label>
-                    <InputMask
-                      id="fee-account"
-                      v-model="fee.accountNumber"
-                      :pt="ptInputMaskField"
-                      :class="{ 'p-invalid': showErrorAccountNumber() }"
-                      mask="99 9999 9999 9999 9999 9999 9999"
-                    />
-                    <small class="min-h-5 text-sm text-red-600 dark:text-red-400">{{
-                      showErrorAccountNumber() ? 'Pole jest wymagane.' : '\u00a0'
-                    }}</small>
-                  </div>
-                  <div class="flex flex-col gap-2">
-                    <label class="text-sm text-surface-600 dark:text-surface-400" for="fee-first-date"
-                      >Data pierwszej raty</label
-                    >
-                    <DatePicker
-                      id="fee-first-date"
-                      v-model="fee.firstPaymentDate"
-                      :pt="ptDatePickerField"
-                      :invalid="showErrorFirstDate()"
-                      show-icon
-                      date-format="yy-mm-dd"
-                      :disabled="isEdit"
-                    />
-                    <small class="min-h-5 text-sm text-red-600 dark:text-red-400">{{
-                      showErrorFirstDate() ? 'Pole jest wymagane.' : '\u00a0'
-                    }}</small>
-                  </div>
-                </div>
-              </div>
-            </FormSectionCard>
-
-            <FormSectionCard title="Dodatkowe informacje" :icon="DocumentTextIcon">
-              <Textarea id="fee-other-info" v-model="fee.otherInfo" :pt="ptTextareaField" rows="5" auto-resize />
-            </FormSectionCard>
+        <p v-if="isEdit" class="m-0 text-xs text-surface-600 dark:text-surface-400">
+          Częstotliwość, liczba wpłat, kwota i pierwsza wpłata są ustalone - harmonogram już istnieje.
+        </p>
+        <div class="grid grid-cols-2 gap-4">
+          <div class="flex flex-col gap-1.5">
+            <label :class="labelClass" for="fee-amount">Kwota jednej wpłaty</label>
+            <InputNumber
+              v-model="fee.amount"
+              input-id="fee-amount"
+              v-bind="currencyProps"
+              :min="0"
+              :disabled="isEdit"
+              :invalid="showError('amount')"
+              :pt="{ pcInputText: { root: { class: 'h-12 text-lg! font-bold w-full' } } }"
+              class="w-full"
+              @focus="UtilsService.selectText"
+            />
+            <small v-if="showError('amount')" :class="errorTextClass">Podaj kwotę.</small>
           </div>
-
-          <div class="mt-8 flex justify-end">
-            <OfficeButton
-              text="zapisz"
-              btn-type="office-save"
-              type="submit"
-              :loading="btnShowBusy"
-              :btn-disabled="isSaveBtnDisabled"
+          <div class="flex flex-col gap-1.5">
+            <label :class="labelClass" for="fee-count">Liczba wpłat</label>
+            <InputNumber
+              v-model="fee.numberOfPayments"
+              input-id="fee-count"
+              :min="1"
+              :max="84"
+              show-buttons
+              :disabled="isEdit"
+              :pt="{ pcInputText: { root: { class: 'h-12 w-full' } } }"
+              class="w-full"
             />
           </div>
+          <div class="flex flex-col gap-1.5">
+            <label :class="labelClass" for="fee-date">Data umowy</label>
+            <DatePicker
+              v-model="fee.date"
+              input-id="fee-date"
+              date-format="dd.mm.yy"
+              show-icon
+              :invalid="showError('date')"
+              :pt="ptDatePickerField"
+            />
+            <small v-if="showError('date')" :class="errorTextClass">Podaj datę umowy.</small>
+          </div>
+          <div class="flex flex-col gap-1.5">
+            <label :class="labelClass" for="fee-first-date">Pierwsza wpłata</label>
+            <DatePicker
+              v-model="fee.firstPaymentDate"
+              input-id="fee-first-date"
+              date-format="dd.mm.yy"
+              show-icon
+              :disabled="isEdit"
+              :invalid="showError('firstDate')"
+              :pt="ptDatePickerField"
+            />
+            <small v-if="showError('firstDate')" :class="errorTextClass">Podaj datę pierwszej wpłaty.</small>
+          </div>
         </div>
-      </form>
-    </div>
+
+        <div
+          v-if="fee.amount > 0 && fee.numberOfPayments > 0"
+          class="flex flex-col gap-0.5 rounded-xl bg-primary/5 px-4 py-3 ring-1 ring-primary/25 dark:bg-primary/10"
+          aria-live="polite"
+        >
+          <span class="text-xs font-semibold text-primary">Harmonogram</span>
+          <span class="text-[15px] font-bold text-surface-900 dark:text-surface-0">
+            {{ paymentsLabel(fee.numberOfPayments) }} po {{ UtilsService.formatCurrency(fee.amount) }} · razem
+            {{ UtilsService.formatCurrency(scheduleTotal) }}
+          </span>
+          <span v-if="scheduleDatesText" class="text-xs text-surface-600 dark:text-surface-400">
+            {{ scheduleDatesText }}
+          </span>
+        </div>
+
+        <div v-if="personOptions.length > 1" class="flex flex-col gap-1.5">
+          <span :class="labelClass">Osoba</span>
+          <div role="radiogroup" aria-label="Osoba" class="flex flex-wrap gap-1.5">
+            <button
+              v-for="option in personOptions"
+              :key="option.id"
+              type="button"
+              role="radio"
+              :aria-checked="fee.idUser === option.id"
+              class="inline-flex min-h-9 items-center rounded-full border px-3.5 text-sm"
+              :class="chipClass(fee.idUser === option.id)"
+              @click="fee.idUser = option.id"
+            >
+              {{ option.label }}
+            </button>
+          </div>
+        </div>
+
+        <details :open="moreOpen || !!fee.otherInfo" class="group" @toggle="onMoreToggle">
+          <summary
+            class="flex cursor-pointer list-none items-center justify-between text-sm font-semibold text-surface-800 dark:text-surface-100"
+          >
+            Nr umowy, nr konta, informacje
+            <i class="pi pi-chevron-down text-xs transition-transform group-open:rotate-180" aria-hidden="true" />
+          </summary>
+          <div class="mt-3 flex flex-col gap-4">
+            <div class="flex flex-col gap-1.5">
+              <label :class="labelClass" for="fee-number">Nr umowy</label>
+              <InputText
+                id="fee-number"
+                v-model="fee.feeNumber"
+                :invalid="showError('number')"
+                :pt="ptFieldInputText"
+                class="h-11"
+              />
+              <small v-if="showError('number')" :class="errorTextClass">Podaj numer umowy.</small>
+            </div>
+            <div class="flex flex-col gap-1.5">
+              <label :class="labelClass" for="fee-account">Nr konta</label>
+              <InputMask
+                id="fee-account"
+                v-model="fee.accountNumber"
+                mask="99 9999 9999 9999 9999 9999 9999"
+                :invalid="showError('account')"
+                :pt="ptFieldInputText"
+                class="h-11 tabular-nums"
+              />
+              <small v-if="showError('account')" :class="errorTextClass">Podaj numer konta.</small>
+            </div>
+            <Textarea
+              v-model="fee.otherInfo"
+              rows="3"
+              auto-resize
+              :pt="ptTextareaField"
+              aria-label="Dodatkowe informacje"
+              placeholder="Dodatkowe informacje"
+            />
+          </div>
+        </details>
+      </section>
+    </form>
+
+    <template #bottom>
+      <div class="border-t border-surface-200 bg-surface-0 px-4 py-3 dark:border-surface-700 dark:bg-surface-900">
+        <div class="mx-auto flex max-w-168 items-center gap-2">
+          <span class="flex-1" />
+          <Button label="Anuluj" text severity="secondary" class="hidden md:inline-flex" @click="goBack" />
+          <Button
+            :label="isEdit ? 'Zapisz zmiany' : 'Zapisz opłatę'"
+            :loading="saving"
+            :disabled="busy && !saving"
+            class="h-11 flex-1 md:h-auto md:flex-none"
+            @click="save"
+          />
+        </div>
+      </div>
+    </template>
   </MainPageShell>
 </template>
-
-<style scoped></style>

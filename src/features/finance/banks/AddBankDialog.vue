@@ -26,6 +26,11 @@
     (e: 'save', bank: Bank): void;
     (e: 'cancel'): void;
   }>();
+  /** `defaultName` - nazwa wpisana w polu wyboru banku („＋ Dodaj bank „…””), wstawiana przy otwarciu okna. */
+  const props = defineProps<{ defaultName?: string }>();
+  function onShow() {
+    if (props.defaultName && !bank.value.name) bank.value.name = props.defaultName;
+  }
 
   const cancel = () => {
     emit('cancel');
@@ -97,7 +102,7 @@
 </script>
 
 <template>
-  <Dialog :style="{ width: '750px' }" :modal="true">
+  <Dialog :style="{ width: '750px' }" :modal="true" @show="onShow">
     <template #header>
       <p class="text-xl text-center mx-auto">Nowy bank</p>
     </template>

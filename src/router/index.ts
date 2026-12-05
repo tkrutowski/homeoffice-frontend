@@ -263,14 +263,14 @@ const routes = [
     path: '/finance/loan/:isEdit/:loanId',
     name: 'Loan',
     component: LoanView,
-    meta: { mobileModuleBar: true },
+    meta: { mobileModuleBar: true, mobileFormPage: true },
     props: true,
   },
   {
     path: '/finance/loan/from-purchases/:purchaseIds',
     name: 'LoanFromPurchases',
     component: LoanView,
-    meta: { mobileModuleBar: true },
+    meta: { mobileModuleBar: true, mobileFormPage: true },
     props: true,
   },
   // LOAN PROPOSAL
@@ -284,7 +284,7 @@ const routes = [
     path: '/finance/loan-proposal/review/:proposalId',
     name: 'LoanProposalReview',
     component: LoanView,
-    meta: { mobileModuleBar: true },
+    meta: { mobileModuleBar: true, mobileFormPage: true },
     props: true,
   },
   {
@@ -305,7 +305,7 @@ const routes = [
     path: '/finances/fee/:isEdit/:feeId',
     name: 'Fee',
     component: FeeView,
-    meta: { mobileModuleBar: true },
+    meta: { mobileModuleBar: true, mobileFormPage: true },
     props: true,
   },
   // BANK

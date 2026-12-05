@@ -1,121 +1,58 @@
 <script setup lang="ts">
+  import { computed, onMounted, ref, watch } from 'vue';
+  import { useRoute, useRouter } from 'vue-router';
+  import { useToast } from 'primevue/usetoast';
+  import type { AxiosError } from 'axios';
+  import TheMenuFinance from '@/features/finance/_shared/TheMenuFinance.vue';
+  import MainPageShell from '@/components/layout/MainPageShell.vue';
+  import ConfirmationDialog from '@/components/ConfirmationDialog.vue';
+  import AddBankDialog from '@/features/finance/banks/AddBankDialog.vue';
+  import NamedEntityAutoComplete from '@/features/finance/_shared/NamedEntityAutoComplete.vue';
+  import { UtilsService } from '@/service/UtilsService';
+  import { ptDatePickerField, ptFieldInputText, ptTextareaField } from '@/config/formFieldPt';
+  import type { UserName } from '@/types/User';
+  import { useUsersStore } from '@/stores/users';
+  import { useAuthorizationStore } from '@/stores/authorization';
+  import type { Bank } from '@/features/finance/banks/types';
+  import type { Loan } from '@/features/finance/loans/types';
+  import { PaymentStatus } from '@/features/finance/payments/types';
+  import { useBanksListQuery } from '@/features/finance/banks/queries/useBanksQueries';
+  import { useCreateBankMutation } from '@/features/finance/banks/queries/useBanksMutations';
   import { useLoanFromPurchasesDraftQuery, useLoanQuery } from '@/features/finance/loans/queries/useLoansQueries';
   import {
     useConvertPurchasesToLoanMutation,
     useCreateLoanMutation,
     useUpdateLoanMutation,
   } from '@/features/finance/loans/queries/useLoansMutations';
-  import { useBanksListQuery } from '@/features/finance/banks/queries/useBanksQueries';
-  import { useCreateBankMutation } from '@/features/finance/banks/queries/useBanksMutations';
-  import {
-    cloneLoan,
-    mapLoanProposalToLoanDraft,
-    mapPurchasesDraftToLoanDraft,
-  } from '@/features/finance/_shared/cloneEntities';
   import { useLoanProposalQuery } from '@/features/finance/loanProposals/queries/useLoanProposalsQueries';
   import {
     useAcceptLoanProposalMutation,
     useIgnoreLoanProposalMutation,
   } from '@/features/finance/loanProposals/queries/useLoanProposalsMutations';
-  import { useUsersStore } from '@/stores/users';
-  import { useAuthorizationStore } from '@/stores/authorization';
-  import { useRoute } from 'vue-router';
-  import { computed, onMounted, ref, watch } from 'vue';
-  import type { Loan } from '@/features/finance/loans/types';
-  import OfficeButton from '@/components/OfficeButton.vue';
-  import { useToast } from 'primevue/usetoast';
-  import router from '@/router';
-  import type { Bank } from '@/features/finance/banks/types';
-  import type { UserName } from '@/types/User';
-  import FormSectionCard from '@/components/FormSectionCard.vue';
-  import TheMenuFinance from '@/features/finance/_shared/TheMenuFinance.vue';
-  import MainPageShell from '@/components/layout/MainPageShell.vue';
-  import OfficeIconButton from '@/components/OfficeIconButton.vue';
-  import ConfirmationDialog from '@/components/ConfirmationDialog.vue';
-  import { UtilsService } from '@/service/UtilsService';
-  import type { AxiosError } from 'axios';
-  import { PaymentStatus } from '@/features/finance/payments/types';
-  import AddBankDialog from '@/features/finance/banks/AddBankDialog.vue';
   import {
-    UserIcon,
-    BuildingLibraryIcon,
-    CalendarDaysIcon,
-    BanknotesIcon,
-    CreditCardIcon,
-    InformationCircleIcon,
-    CalculatorIcon,
-    DocumentTextIcon,
-    EnvelopeIcon,
-    ShoppingCartIcon,
-    ExclamationTriangleIcon,
-  } from '@heroicons/vue/24/outline';
+    cloneLoan,
+    mapLoanProposalToLoanDraft,
+    mapPurchasesDraftToLoanDraft,
+  } from '@/features/finance/_shared/cloneEntities';
 
+  /**
+   * Formularz kredytu w czterech trybach: nowy (`Loan`, isEdit=false), edycja (isEdit=true), zamiana zakupów na kredyt
+   * (`LoanFromPurchases`, `:purchaseIds`) i przegląd propozycji z e-maila (`LoanProposalReview`). Sekcje „Kredyt”
+   * (nazwa, bank z „＋ Dodaj bank”, nr umowy, osoba) i „Kwoty i raty”; z prawej (telefon: pod polami) panel
+   * „Wyliczenia” liczony na bieżąco - suma rat, odsetki, prowizja, całkowity koszt, terminy rat. Wzór jak w
+   * harmonogramie (prowizja zapłacona osobno - patrz zadanie o prowizji kredytowanej). W edycji liczba rat, kwota
+   * raty i pierwsza rata są zablokowane (harmonogram już istnieje). Telefon: meta `mobileFormPage`.
+   */
+  const route = useRoute();
+  const router = useRouter();
+  const toast = useToast();
   const userStore = useUsersStore();
   const authorizationStore = useAuthorizationStore();
-  const route = useRoute();
-  const isEdit = ref<boolean>(false);
-  const loanId = computed(() => Number(route.params.loanId as string));
-  const loanQuery = useLoanQuery(loanId, isEdit);
+  const banksQuery = useBanksListQuery();
+  const banks = computed(() => banksQuery.data.value ?? []);
+  const createBankMutation = useCreateBankMutation();
   const createLoanMutation = useCreateLoanMutation();
   const updateLoanMutation = useUpdateLoanMutation();
-  const banksQuery = useBanksListQuery();
-  const createBankMutation = useCreateBankMutation();
-
-  // ------------------------------------ ZAMIANA ZAKUPÓW NA KREDYT (PurchasesView / PurchasesCurrentView) ------------------------------------
-  const purchaseIds = computed<number[]>(() => {
-    const raw = route.params.purchaseIds;
-    const value = typeof raw === 'string' ? raw : Array.isArray(raw) ? raw[0] : null;
-    if (!value) return [];
-    return value
-      .split(',')
-      .map(Number)
-      .filter(id => !isNaN(id) && id > 0);
-  });
-  const isConvertMode = computed<boolean>(() => purchaseIds.value.length > 0);
-  const purchasesDraftQuery = useLoanFromPurchasesDraftQuery(
-    purchaseIds,
-    computed(() => isConvertMode.value)
-  );
-  const convertPurchasesToLoanMutation = useConvertPurchasesToLoanMutation();
-  /** Backend: warning zawierający ten fragment oznacza, że submit zostanie odrzucony (400) — gasimy przycisk zapisu wcześniej. */
-  const hasBlockingWarning = computed(() =>
-    (purchasesDraftQuery.data.value?.warnings ?? []).some(w => w.includes('zostanie odrzucona'))
-  );
-  const selectedPurchasesSum = computed(() =>
-    (purchasesDraftQuery.data.value?.purchases ?? []).reduce((sum, p) => sum + Number(p.amount), 0)
-  );
-
-  // ------------------------------------ PROPOZYCJA KREDYTU Z E-MAILA (przegląd/akceptacja) ------------------------------------
-  const proposalId = computed<number | null>(() =>
-    route.params.proposalId ? Number(route.params.proposalId as string) : null
-  );
-  const proposalQuery = useLoanProposalQuery(
-    proposalId,
-    computed(() => proposalId.value !== null)
-  );
-  const acceptLoanProposalMutation = useAcceptLoanProposalMutation();
-  const ignoreLoanProposalMutation = useIgnoreLoanProposalMutation();
-  const showIgnoreProposalDialog = ref<boolean>(false);
-
-  const toast = useToast();
-  const selectedUser = ref<UserName | null>();
-  const selectedBank = ref<Bank | null>();
-
-  // Bez uprawnienia READ_ALL użytkownik może wybrać (i widzieć) tylko siebie — pole jest wtedy zablokowane.
-  const canSelectAnyUser = computed(() => authorizationStore.hasAccessFinanceLoanReadAll);
-  const userSelectOptions = computed(() =>
-    canSelectAnyUser.value ? userStore.userNames : userStore.loggedUserName ? [userStore.loggedUserName] : []
-  );
-
-  /** Zwraca użytkownika do ustawienia w formularzu — bez READ_ALL zawsze wymusza zalogowanego użytkownika. */
-  function resolveSelectedUser(idUser: number): UserName | null {
-    if (!canSelectAnyUser.value) {
-      const loggedUser = userStore.loggedUserName;
-      loan.value.idUser = loggedUser ? loggedUser.id : 0;
-      return loggedUser;
-    }
-    return userStore.getUserName(idUser);
-  }
 
   const loan = ref<Loan>({
     id: 0,
@@ -134,886 +71,624 @@
     otherInfo: '',
     installmentList: [],
   });
+  const selectedBank = ref<Bank | null>(null);
+  watch(selectedBank, bank => (loan.value.bank = bank));
 
-  /** Różnica kwoty kredytu względem sumy zaznaczonych zakupów (tolerancja backendu: 0,01 zł) — tylko w trybie konwersji. */
-  const amountDiffFromSelectedPurchases = computed(() =>
-    Number((loan.value.amount - selectedPurchasesSum.value).toFixed(2))
+  // ===== Tryb =====
+  const isEdit = computed(() => route.params.isEdit === 'true');
+  const loanId = computed(() => Number(route.params.loanId as string));
+  const purchaseIds = computed<number[]>(() => {
+    const raw = route.params.purchaseIds;
+    const value = typeof raw === 'string' ? raw : Array.isArray(raw) ? raw[0] : null;
+    return value
+      ? value
+          .split(',')
+          .map(Number)
+          .filter(id => !isNaN(id) && id > 0)
+      : [];
+  });
+  const isConvertMode = computed(() => purchaseIds.value.length > 0);
+  const proposalId = computed<number | null>(() =>
+    route.params.proposalId ? Number(route.params.proposalId as string) : null
+  );
+  const isProposal = computed(() => proposalId.value !== null);
+  const title = computed(() =>
+    isConvertMode.value
+      ? 'Zamiana zakupów na kredyt'
+      : isProposal.value
+        ? 'Przegląd propozycji kredytu'
+        : isEdit.value
+          ? 'Edycja kredytu'
+          : 'Nowy kredyt'
   );
 
-  const btnShowBusy = ref<boolean>(false);
-  const btnSaveDisabled = ref<boolean>(false);
-
-  const isSaveBtnDisabled = computed(() => {
-    return (
-      loanQuery.isFetching.value ||
-      proposalQuery.isFetching.value ||
-      purchasesDraftQuery.isFetching.value ||
-      userStore.loadingUserNames ||
-      userStore.loadingLoggedUserName ||
-      banksQuery.isFetching.value ||
-      btnSaveDisabled.value ||
-      (isConvertMode.value && hasBlockingWarning.value)
-    );
+  // ===== Osoba =====
+  const canSelectAnyUser = computed(() => authorizationStore.hasAccessFinanceLoanReadAll);
+  const myId = computed(() => userStore.loggedUserName?.id ?? 0);
+  const personOptions = computed(() => {
+    if (!canSelectAnyUser.value) return [];
+    const others = userStore.userNames
+      .filter((u: UserName) => u.id !== myId.value)
+      .map((u: UserName) => ({ id: u.id, label: u.firstName || u.lastName }));
+    return [{ id: myId.value, label: 'Ja' }, ...others];
   });
-  //
-  //------------------------------------------------------SAVE-----------------------------------------
-  //
-  function saveLoan() {
-    submitted.value = true;
-    if (isConvertMode.value) {
-      convertFromPurchases();
-    } else if (proposalId.value !== null) {
-      acceptProposal();
-    } else if (isEdit.value) {
-      editLoan();
-    } else {
-      newLoan();
-    }
+  function ensureOwner() {
+    if (!canSelectAnyUser.value || loan.value.idUser === 0) loan.value.idUser = myId.value;
   }
 
-  //
-  //---------------------------------------------------------NEW LOAN----------------------------------------------
-  //
-  async function newLoan() {
-    console.log('newLoan()');
-    if (isNotValid()) {
-      showError('Uzupełnij brakujące elementy');
-    } else {
-      btnSaveDisabled.value = true;
-      btnShowBusy.value = true;
-      createLoanMutation
-        .mutateAsync(loan.value)
-        .then(() => {
-          toast.add({
-            severity: 'success',
-            summary: 'Potwierdzenie',
-            detail: 'Zapisano kredyt: ' + loan.value?.name,
-            life: 3000,
-          });
-          setTimeout(() => {
-            router.push({ name: 'Loans' });
-          }, 3000);
-        })
-        .catch(() => {
-          toast.add({
-            severity: 'error',
-            summary: 'Błąd',
-            detail: 'Błąd podczas zapisywania kredytu',
-            life: 3000,
-          });
-        })
-        .finally(() => {
-          btnSaveDisabled.value = false;
-          btnShowBusy.value = false;
-        });
-    }
+  // ===== Dane =====
+  function fillFrom(data: Loan) {
+    loan.value = data;
+    selectedBank.value = data.bank;
+    ensureOwner();
   }
 
-  //
-  //-----------------------------------------------------EDIT LOAN------------------------------------------------
-  //
-  function editLoan() {
-    if (isNotValid()) {
-      showError('Uzupełnij brakujące elementy');
-    } else {
-      btnSaveDisabled.value = true;
-      btnShowBusy.value = true;
-      console.log('editLoan()');
-      updateLoanMutation
-        .mutateAsync(loan.value)
-        .then(() => {
-          toast.add({
-            severity: 'success',
-            summary: 'Potwierdzenie',
-            detail: 'Zaaktualizowano kredyt: ' + loan.value?.name,
-            life: 3000,
-          });
-          setTimeout(() => {
-            router.push({ name: 'Loans' });
-          }, 3000);
-        })
-        .catch((reason: AxiosError) => {
-          toast.add({
-            severity: 'error',
-            summary: reason?.message,
-            detail: 'Błąd podczas aktualizacji kredytu: ' + loan.value?.name,
-            life: 3000,
-          });
-        })
-        .finally(() => {
-          btnSaveDisabled.value = false;
-          btnShowBusy.value = false;
-        });
-    }
-  }
-
-  //
-  //---------------------------------------------ZAAKCEPTUJ PROPOZYCJĘ KREDYTU-------------------------------------
-  //
-  async function acceptProposal() {
-    if (proposalId.value === null) return;
-    if (isNotValid()) {
-      showError('Uzupełnij brakujące elementy');
-    } else {
-      btnSaveDisabled.value = true;
-      btnShowBusy.value = true;
-      acceptLoanProposalMutation
-        .mutateAsync({ proposalId: proposalId.value, loan: loan.value })
-        .then(() => {
-          toast.add({
-            severity: 'success',
-            summary: 'Potwierdzenie',
-            detail: 'Zapisano kredyt: ' + loan.value?.name,
-            life: 3000,
-          });
-          setTimeout(() => {
-            router.push({ name: 'LoanProposals' });
-          }, 3000);
-        })
-        .catch((reason: AxiosError) => {
-          toast.add({
-            severity: 'error',
-            summary: reason?.message,
-            detail: 'Błąd podczas zapisywania kredytu z propozycji',
-            life: 3000,
-          });
-        })
-        .finally(() => {
-          btnSaveDisabled.value = false;
-          btnShowBusy.value = false;
-        });
-    }
-  }
-
-  async function submitIgnoreProposal() {
-    if (proposalId.value === null) return;
-    await ignoreLoanProposalMutation
-      .mutateAsync(proposalId.value)
-      .then(() => {
-        toast.add({
-          severity: 'success',
-          summary: 'Potwierdzenie',
-          detail: 'Odrzucono propozycję',
-          life: 3000,
-        });
-        router.push({ name: 'LoanProposals' });
-      })
-      .catch((reason: AxiosError) => {
-        toast.add({
-          severity: 'error',
-          summary: reason?.message,
-          detail: 'Błąd podczas odrzucania propozycji',
-          life: 5000,
-        });
-      });
-    showIgnoreProposalDialog.value = false;
-  }
-
-  //
-  //---------------------------------------------ZAMIANA ZAKUPÓW NA KREDYT-------------------------------------
-  //
-  async function convertFromPurchases() {
-    console.log('convertFromPurchases()');
-    if (isNotValid()) {
-      showError('Uzupełnij brakujące elementy');
-    } else {
-      btnSaveDisabled.value = true;
-      btnShowBusy.value = true;
-      convertPurchasesToLoanMutation
-        .mutateAsync({ purchaseIds: purchaseIds.value, loan: loan.value })
-        .then(() => {
-          toast.add({
-            severity: 'success',
-            summary: 'Potwierdzenie',
-            detail: 'Zamieniono zakupy na kredyt: ' + loan.value?.name,
-            life: 3000,
-          });
-          setTimeout(() => {
-            router.push({ name: 'Loans' });
-          }, 3000);
-        })
-        .catch((reason: AxiosError) => {
-          toast.add({
-            severity: 'error',
-            summary: reason?.message,
-            detail:
-              (reason?.response?.data as { message: string })?.message ?? 'Błąd podczas zamiany zakupów na kredyt',
-            life: 5000,
-          });
-        })
-        .finally(() => {
-          btnSaveDisabled.value = false;
-          btnShowBusy.value = false;
-        });
-    }
-  }
-
+  const loanQuery = useLoanQuery(loanId, isEdit);
+  // `immediate`: kredyt bywa już w cache (wejście ze strony harmonogramu) - bez tego formularz zostałby pusty.
   watch(
     () => loanQuery.data.value,
-    data => {
-      if (data) {
-        loan.value = cloneLoan(data);
-        selectedBank.value = loan.value.bank;
-        selectedUser.value = resolveSelectedUser(loan.value.idUser);
-      }
-    },
-    // `immediate`: kredyt bywa już w cache (np. wejście ze strony harmonogramu) - wtedy dane się nie zmieniają
-    // i bez tego formularz zostałby pusty.
+    data => data && fillFrom(cloneLoan(data)),
     { immediate: true }
   );
 
-  // Backend nie zwraca dla propozycji pełnego obiektu Bank — tylko dopasowane bankId (patrz loanProposalsApi.ts).
-  // Dopasowujemy je do listy banków, gdy tylko obie części danych są już załadowane (kolejność może być dowolna).
-  function resolveProposalBankIfNeeded() {
-    const data = proposalQuery.data.value;
-    const banks = banksQuery.data.value;
-    if (data?.bankId && banks && !loan.value.bank) {
-      const matchedBank = banks.find(bank => bank.id === data.bankId) ?? null;
-      loan.value.bank = matchedBank;
-      selectedBank.value = matchedBank;
-    }
-  }
+  const purchasesDraftQuery = useLoanFromPurchasesDraftQuery(purchaseIds, isConvertMode);
+  const convertMutation = useConvertPurchasesToLoanMutation();
+  watch(
+    () => purchasesDraftQuery.data.value,
+    data => data && fillFrom(mapPurchasesDraftToLoanDraft(data)),
+    { immediate: true }
+  );
+  /** Backend: ostrzeżenie z tym fragmentem oznacza, że zamiana zostanie odrzucona (400) - blokujemy zapis wcześniej. */
+  const hasBlockingWarning = computed(() =>
+    (purchasesDraftQuery.data.value?.warnings ?? []).some(w => w.includes('zostanie odrzucona'))
+  );
+  const purchasesSum = computed(() =>
+    (purchasesDraftQuery.data.value?.purchases ?? []).reduce((sum, p) => sum + Number(p.amount), 0)
+  );
+  /** Różnica kwoty kredytu względem sumy zakupów (tolerancja backendu: 0,01 zł). */
+  const amountDiff = computed(() => Number((loan.value.amount - purchasesSum.value).toFixed(2)));
 
+  const proposalQuery = useLoanProposalQuery(proposalId, isProposal);
+  const acceptProposalMutation = useAcceptLoanProposalMutation();
+  const ignoreProposalMutation = useIgnoreLoanProposalMutation();
+  const showIgnoreDialog = ref(false);
+  /** Backend zwraca dla propozycji tylko `bankId` - dopasowujemy do listy banków, gdy obie części są wczytane. */
+  function resolveProposalBank() {
+    const bankId = proposalQuery.data.value?.bankId;
+    if (bankId && banks.value.length && !selectedBank.value)
+      selectedBank.value = banks.value.find(bank => bank.id === bankId) ?? null;
+  }
   watch(
     () => proposalQuery.data.value,
     data => {
-      if (data) {
-        loan.value = mapLoanProposalToLoanDraft(data);
-        selectedBank.value = loan.value.bank;
-        selectedUser.value = resolveSelectedUser(loan.value.idUser);
-        resolveProposalBankIfNeeded();
-      }
-    }
+      if (!data) return;
+      fillFrom(mapLoanProposalToLoanDraft(data));
+      resolveProposalBank();
+    },
+    { immediate: true }
   );
+  watch(banks, resolveProposalBank);
 
-  watch(() => banksQuery.data.value, resolveProposalBankIfNeeded);
-
-  watch(
-    () => purchasesDraftQuery.data.value,
-    data => {
-      if (data) {
-        loan.value = mapPurchasesDraftToLoanDraft(data);
-        selectedBank.value = loan.value.bank;
-        selectedUser.value = resolveSelectedUser(loan.value.idUser);
-      }
-    }
-  );
-
-  //---------------------------------------MOUNTED------------------------------------------------
+  const loadingDictionaries = ref(true);
   onMounted(async () => {
-    console.log('onMounted GET');
-    btnSaveDisabled.value = true;
     await Promise.all([
       userStore.userNames.length === 0 ? userStore.getUserNamesFromDb() : Promise.resolve(),
       userStore.loggedUserName ? Promise.resolve() : userStore.getLoggedUserNameFromDb(),
     ]);
-    isEdit.value = route.params.isEdit === 'true';
-    if (isEdit.value === false) {
-      console.log('onMounted NEW LOAN');
-      if (!isConvertMode.value && proposalId.value === null) {
-        selectedUser.value = resolveSelectedUser(loan.value.idUser);
-      }
-    } else if (loanQuery.data.value) {
-      // Dane z cache wypełniły formularz przed wczytaniem listy użytkowników - uzupełnij osobę.
-      selectedUser.value = resolveSelectedUser(loan.value.idUser);
-    }
-    btnSaveDisabled.value = false;
+    ensureOwner();
+    loadingDictionaries.value = false;
   });
 
-  //
-  //------------------------------------------ERROR
-  //
-  const submitted = ref(false);
-
-  const showError = (msg: string) => {
-    toast.add({
-      severity: 'error',
-      summary: 'Error Message',
-      detail: msg,
-      life: 3000,
-    });
-  };
-  const isNotValid = () => {
-    return (
-      showErrorName() ||
-      showErrorUser() ||
-      showErrorBank() ||
-      showErrorNumber() ||
-      showErrorAmount() ||
-      showErrorAccountNumber() ||
-      showErrorInstallmentAmount() ||
-      showErrorFirstDate() ||
-      showErrorDate()
-    );
-  };
-  const showErrorName = () => {
-    return submitted.value && loan.value.name.length === 0;
-  };
-  const showErrorUser = () => {
-    return submitted.value && loan.value.idUser === 0;
-  };
-  const showErrorBank = () => {
-    return submitted.value && !loan.value.bank;
-  };
-  const showErrorNumber = () => {
-    return submitted.value && loan.value.loanNumber.length === 0;
-  };
-  const showErrorAmount = () => {
-    return submitted.value && loan.value.amount <= 0;
-  };
-  const showErrorInstallmentAmount = () => {
-    return submitted.value && loan.value.installmentAmount <= 0;
-  };
-  const showErrorAccountNumber = () => {
-    //todo zrobić regex
-    return submitted.value && loan.value.accountNumber.length === 0;
-  };
-  const showErrorDate = () => {
-    return submitted.value && !loan.value.date;
-  };
-  const showErrorFirstDate = () => {
-    return submitted.value && !loan.value.firstPaymentDate;
-  };
-
-  //
-  //----------------------------------------------NEW BANK-------------------------------
-  //
-  const showNewBankModal = ref<boolean>(false);
-
+  // ===== Bank =====
+  const showNewBankModal = ref(false);
+  const newBankName = ref('');
+  function openAddBank(text: string) {
+    newBankName.value = text;
+    showNewBankModal.value = true;
+  }
   async function newBank(bank: Bank) {
     showNewBankModal.value = false;
-    await createBankMutation
-      .mutateAsync(bank)
-      .then(() => {
-        toast.add({
-          severity: 'success',
-          summary: 'Potwierdzenie',
-          detail: 'Dodano bank: ' + bank.name,
-          life: 3000,
-        });
-      })
-      .catch((reason: AxiosError) => {
-        console.error(reason);
-        toast.add({
-          severity: 'error',
-          summary: 'Błąd podczas dodawania banku.',
-          detail: (reason?.response?.data as { message: string }).message,
-          life: 5000,
-        });
+    try {
+      const created = await createBankMutation.mutateAsync(bank);
+      selectedBank.value = created;
+      toast.add({ severity: 'success', summary: 'Dodano bank', detail: bank.name, life: 3000 });
+    } catch (error) {
+      const reason = error as AxiosError<{ message?: string }>;
+      toast.add({
+        severity: 'error',
+        summary: 'Błąd podczas dodawania banku',
+        detail: reason?.response?.data?.message ?? reason?.message,
+        life: 5000,
       });
+    }
   }
 
-  const ptFieldInputText = {
-    root: {
-      class:
-        'w-full rounded-lg border border-surface-300 bg-surface-0 text-surface-900 placeholder:text-surface-500 ' +
-        'enabled:focus:border-primary enabled:focus:shadow-none enabled:focus:ring-0 ' +
-        'dark:border-surface-600 dark:bg-surface-950 dark:text-surface-0 dark:placeholder:text-surface-400',
-    },
-  };
+  // ===== Wyliczenia =====
+  const INSTALLMENT_PRESETS = [12, 24, 36, 48, 60];
+  const sumOfInstallments = computed(
+    () => (Number(loan.value.numberOfInstallments) || 0) * (Number(loan.value.installmentAmount) || 0)
+  );
+  const interest = computed(() => sumOfInstallments.value - (Number(loan.value.amount) || 0));
+  const totalCost = computed(() => interest.value + (Number(loan.value.loanCost) || 0));
+  const lastInstallmentDate = computed(() => {
+    const first = loan.value.firstPaymentDate;
+    const n = Number(loan.value.numberOfInstallments) || 0;
+    if (!first || n < 1) return null;
+    return new Date(first.getFullYear(), first.getMonth() + n - 1, first.getDate());
+  });
+  const monthDate = (d: Date | null) =>
+    d ? d.toLocaleDateString('pl-PL', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
+  const hasCalculation = computed(() => loan.value.numberOfInstallments > 0 && loan.value.installmentAmount > 0);
 
-  const ptSelectInField = {
-    root: {
-      class: 'flex-1 rounded-none border-0 shadow-none',
-    },
-    label: {
-      class: 'border-0 bg-transparent text-surface-900 dark:text-surface-0',
-    },
-    dropdown: {
-      class: 'shrink-0 border-0 bg-transparent px-3 text-surface-500 dark:text-surface-400',
-    },
-  };
+  // ===== Walidacja i zapis =====
+  const submitted = ref(false);
+  const errors = computed(() => ({
+    name: loan.value.name.trim().length === 0,
+    user: !loan.value.idUser,
+    bank: !loan.value.bank,
+    number: loan.value.loanNumber.trim().length === 0,
+    amount: !(loan.value.amount > 0),
+    installmentAmount: !(loan.value.installmentAmount > 0),
+    account: loan.value.accountNumber.trim().length === 0,
+    date: !loan.value.date,
+    firstDate: !loan.value.firstPaymentDate,
+  }));
+  const showError = (key: keyof typeof errors.value) => submitted.value && errors.value[key];
+  const saving = ref(false);
+  const busy = computed(
+    () =>
+      saving.value ||
+      loadingDictionaries.value ||
+      (isEdit.value && loanQuery.isPending.value) ||
+      (isProposal.value && proposalQuery.isPending.value) ||
+      (isConvertMode.value && (purchasesDraftQuery.isPending.value || hasBlockingWarning.value))
+  );
 
-  const ptDatePickerField = {
-    root: {
-      class: 'w-full',
-    },
-    pcInputText: {
-      root: {
-        class:
-          'w-full rounded-lg border border-surface-300 bg-surface-0 text-surface-900 ' +
-          'enabled:focus:border-primary enabled:focus:shadow-none enabled:focus:ring-0 ' +
-          'dark:border-surface-600 dark:bg-surface-950 dark:text-surface-0',
-      },
-    },
-  };
+  function goBack() {
+    if (window.history.state?.back) router.back();
+    else void router.push({ name: isProposal.value ? 'LoanProposals' : 'Loans' });
+  }
 
-  const ptInputNumberAmount = {
-    root: {
-      class: 'min-w-0 flex-1 rounded-none border-0 bg-transparent shadow-none',
-    },
-    pcInputText: {
-      root: {
-        class:
-          'w-full border-0 bg-transparent text-surface-900 shadow-none ' +
-          'enabled:focus:border-transparent enabled:focus:shadow-none enabled:focus:ring-0 ' +
-          'dark:border-surface-600 dark:bg-surface-950 dark:text-surface-0 dark:placeholder:text-surface-400',
-      },
-    },
-  };
+  async function save() {
+    submitted.value = true;
+    if (Object.values(errors.value).some(Boolean)) {
+      toast.add({ severity: 'error', summary: 'Uzupełnij brakujące pola', life: 3000 });
+      return;
+    }
+    saving.value = true;
+    const name = loan.value.name;
+    try {
+      if (isConvertMode.value) {
+        await convertMutation.mutateAsync({ purchaseIds: purchaseIds.value, loan: loan.value });
+        toast.add({ severity: 'success', summary: 'Zamieniono zakupy na kredyt', detail: name, life: 3000 });
+        void router.push({ name: 'Loans' });
+      } else if (isProposal.value && proposalId.value !== null) {
+        await acceptProposalMutation.mutateAsync({ proposalId: proposalId.value, loan: loan.value });
+        toast.add({ severity: 'success', summary: 'Zapisano kredyt z propozycji', detail: name, life: 3000 });
+        void router.push({ name: 'LoanProposals' });
+      } else if (isEdit.value) {
+        await updateLoanMutation.mutateAsync(loan.value);
+        toast.add({ severity: 'success', summary: 'Zapisano zmiany', detail: name, life: 3000 });
+        goBack();
+      } else {
+        await createLoanMutation.mutateAsync(loan.value);
+        toast.add({ severity: 'success', summary: 'Zapisano kredyt', detail: name, life: 3000 });
+        void router.push({ name: 'Loans' });
+      }
+    } catch (error) {
+      const reason = error as AxiosError<{ message?: string }>;
+      toast.add({
+        severity: 'error',
+        summary: 'Błąd podczas zapisywania kredytu',
+        detail: reason?.response?.data?.message ?? reason?.message,
+        life: 5000,
+      });
+    } finally {
+      saving.value = false;
+    }
+  }
 
-  const ptInputMaskField = {
-    root: {
-      class:
-        'w-full rounded-lg border border-surface-300 bg-surface-0 text-surface-900 placeholder:text-surface-500 ' +
-        'enabled:focus:border-primary enabled:focus:shadow-none enabled:focus:ring-0 ' +
-        'dark:border-surface-600 dark:bg-surface-950 dark:text-surface-0 dark:placeholder:text-surface-400',
-    },
-  };
+  async function ignoreProposal() {
+    showIgnoreDialog.value = false;
+    if (proposalId.value === null) return;
+    try {
+      await ignoreProposalMutation.mutateAsync(proposalId.value);
+      toast.add({ severity: 'success', summary: 'Odrzucono propozycję', life: 3000 });
+      void router.push({ name: 'LoanProposals' });
+    } catch (error) {
+      toast.add({
+        severity: 'error',
+        summary: (error as Error)?.message ?? 'Błąd',
+        detail: 'Błąd podczas odrzucania propozycji',
+        life: 5000,
+      });
+    }
+  }
 
-  const ptTextareaField = {
-    root: {
-      class:
-        'w-full min-h-32 resize-y rounded-lg border border-surface-300 bg-surface-0 py-3 text-surface-900 ' +
-        'placeholder:text-surface-500 enabled:focus:border-primary enabled:focus:shadow-none enabled:focus:ring-0 ' +
-        'dark:border-surface-600 dark:bg-surface-950 dark:text-surface-0 dark:placeholder:text-surface-400',
-    },
-  };
+  const labelClass = 'text-sm font-semibold text-surface-800 dark:text-surface-100';
+  const errorTextClass = 'text-sm text-red-600 dark:text-red-400';
+  const sectionClass =
+    'flex flex-col gap-4 rounded-2xl border border-surface-200 bg-surface-0 p-4 md:p-5 dark:border-surface-700 dark:bg-surface-900';
+  const chipClass = (active: boolean) =>
+    active
+      ? 'border-primary bg-primary/10 font-semibold text-primary'
+      : 'border-surface-300 text-surface-700 hover:border-surface-400 dark:border-surface-600 dark:text-surface-300 dark:hover:border-surface-500';
+  const currencyProps = { mode: 'currency', currency: 'PLN', locale: 'pl-PL' } as const;
 </script>
 
 <template>
-  <AddBankDialog v-model:visible="showNewBankModal" @save="newBank" @cancel="showNewBankModal = false" />
-
+  <AddBankDialog
+    v-model:visible="showNewBankModal"
+    :default-name="newBankName"
+    @save="newBank"
+    @cancel="showNewBankModal = false"
+  />
   <ConfirmationDialog
-    v-model:visible="showIgnoreProposalDialog"
-    msg="Czy chcesz odrzucić tę propozycję?"
+    v-model:visible="showIgnoreDialog"
+    msg="Czy odrzucić tę propozycję kredytu?"
     label="Odrzuć"
-    @save="submitIgnoreProposal"
-    @cancel="showIgnoreProposalDialog = false"
+    @save="ignoreProposal"
+    @cancel="showIgnoreDialog = false"
   />
 
   <MainPageShell>
     <template #top>
       <TheMenuFinance />
+      <header
+        class="flex h-14 items-center gap-1 border-b border-surface-200 bg-surface-0 px-1 md:hidden dark:border-surface-700 dark:bg-surface-900"
+      >
+        <Button icon="pi pi-arrow-left" text rounded severity="secondary" aria-label="Wstecz" @click="goBack" />
+        <span class="min-w-0 flex-1 truncate text-base font-semibold text-surface-900 dark:text-surface-0">
+          {{ title }}
+        </span>
+      </header>
     </template>
 
-    <div class="min-h-0 w-full bg-surface-100 px-4 py-6 dark:bg-surface-950 sm:py-8">
-      <form class="mx-auto max-w-4xl" @submit.stop.prevent="saveLoan">
-        <div
-          class="rounded-xl border border-surface-200 bg-surface-0 p-6 shadow-xs dark:border-surface-700 dark:bg-surface-800 dark:shadow-none sm:p-8"
-        >
-          <div class="mb-8 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-            <h1
-              class="min-w-0 flex-1 text-left text-2xl font-medium tracking-tight text-surface-900 dark:text-surface-0 sm:text-3xl"
-            >
-              {{
-                isConvertMode
-                  ? 'Zamiana zakupów na kredyt'
-                  : proposalId !== null
-                    ? 'Przegląd propozycji kredytu'
-                    : isEdit
-                      ? `Edycja kredytu: ${loan?.name}`
-                      : 'Nowy kredyt'
-              }}
-            </h1>
-            <div class="flex shrink-0 items-center gap-2 sm:justify-end">
-              <OfficeIconButton
-                :title="
-                  isConvertMode
-                    ? 'Powrót do listy zakupów'
-                    : proposalId !== null
-                      ? 'Powrót do propozycji z e-maila'
-                      : 'Powrót do listy kredytów'
-                "
-                class="text-orange-500"
-                @click="
-                  () =>
-                    isConvertMode
-                      ? $router.back()
-                      : $router.push({ name: proposalId !== null ? 'LoanProposals' : 'Loans' })
-                "
+    <form
+      class="mx-auto grid w-full max-w-6xl grid-cols-1 gap-5 px-4 py-5 md:px-6 md:py-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start"
+      novalidate
+      @submit.prevent="save"
+    >
+      <div class="flex min-w-0 flex-col gap-4">
+        <div class="hidden flex-col gap-3 md:flex">
+          <button
+            type="button"
+            class="inline-flex items-center gap-1.5 self-start text-sm font-medium text-surface-600 hover:text-primary dark:text-surface-400"
+            @click="goBack"
+          >
+            <i class="pi pi-arrow-left text-xs" aria-hidden="true" />
+            Wstecz
+          </button>
+          <h1 class="m-0 text-2xl font-bold tracking-tight text-surface-900 dark:text-surface-0">{{ title }}</h1>
+        </div>
+
+        <!-- Zakupy do zamiany -->
+        <section v-if="isConvertMode" :class="sectionClass" aria-label="Zakupy do zamiany na kredyt">
+          <h2 class="m-0 text-[15px] font-bold text-surface-900 dark:text-surface-0">Zakupy do zamiany na kredyt</h2>
+          <Skeleton v-if="purchasesDraftQuery.isPending.value" height="4rem" />
+          <template v-else-if="purchasesDraftQuery.data.value">
+            <ul class="m-0 flex list-none flex-col gap-1 p-0 text-sm">
+              <li
+                v-for="p in purchasesDraftQuery.data.value.purchases"
+                :key="p.id"
+                class="flex justify-between gap-3 text-surface-700 dark:text-surface-300"
               >
-                <template #icon>
-                  <CalendarDaysIcon aria-hidden="true" />
-                </template>
-              </OfficeIconButton>
+                <span class="min-w-0 truncate">{{ p.name }}</span>
+                <span class="shrink-0 tabular-nums">{{ UtilsService.formatCurrency(p.amount) }}</span>
+              </li>
+            </ul>
+            <div
+              class="flex justify-between border-t border-surface-200 pt-2 text-sm font-semibold text-surface-900 dark:border-surface-700 dark:text-surface-0"
+            >
+              <span>Razem</span>
+              <span class="tabular-nums">{{ UtilsService.formatCurrency(purchasesSum) }}</span>
+            </div>
+            <ul
+              v-if="purchasesDraftQuery.data.value.warnings.length > 0"
+              class="m-0 flex list-none flex-col gap-1 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200"
+            >
+              <li v-for="(warning, idx) in purchasesDraftQuery.data.value.warnings" :key="idx" class="flex gap-2">
+                <i class="pi pi-exclamation-triangle mt-0.5" aria-hidden="true" />
+                <span>{{ warning }}</span>
+              </li>
+            </ul>
+          </template>
+        </section>
+
+        <!-- Źródło propozycji -->
+        <section
+          v-if="isProposal && proposalQuery.data.value"
+          aria-label="Źródło propozycji"
+          class="flex gap-3 rounded-2xl border border-blue-200 bg-blue-50 p-4 dark:border-blue-900 dark:bg-blue-950/40"
+        >
+          <i class="pi pi-envelope mt-1 text-blue-700 dark:text-blue-300" aria-hidden="true" />
+          <div class="flex min-w-0 flex-col gap-0.5">
+            <span class="text-[15px] font-semibold text-surface-900 dark:text-surface-0">
+              {{ proposalQuery.data.value.sourceSubject }}
+            </span>
+            <span class="text-sm text-surface-700 dark:text-surface-300">
+              od {{ proposalQuery.data.value.originalSenderEmail ?? proposalQuery.data.value.sourceEmailFrom }} ·
+              {{ UtilsService.formatDateToString(proposalQuery.data.value.receivedAt) }}
+            </span>
+            <span class="text-sm font-medium text-blue-700 dark:text-blue-300">
+              Pola uzupełnione z wiadomości - sprawdź przed zapisem.
+            </span>
+          </div>
+        </section>
+
+        <!-- Kredyt -->
+        <section :class="sectionClass" aria-labelledby="loan-section-main">
+          <h2 id="loan-section-main" class="m-0 text-[15px] font-bold text-surface-900 dark:text-surface-0">Kredyt</h2>
+          <div class="flex flex-col gap-1.5">
+            <label :class="labelClass" for="loan-name">Nazwa</label>
+            <InputText
+              id="loan-name"
+              v-model="loan.name"
+              :invalid="showError('name')"
+              :pt="ptFieldInputText"
+              class="h-11"
+            />
+            <small v-if="showError('name')" :class="errorTextClass">Podaj nazwę kredytu.</small>
+          </div>
+          <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div class="flex flex-col gap-1.5">
+              <label :class="labelClass" for="loan-bank">Bank</label>
+              <NamedEntityAutoComplete
+                v-model="selectedBank"
+                input-id="loan-bank"
+                :options="banks"
+                add-label="bank"
+                placeholder="Wybierz albo wpisz bank"
+                :invalid="showError('bank')"
+                :loading="banksQuery.isFetching.value"
+                @add="openAddBank"
+              />
+              <small v-if="showError('bank')" :class="errorTextClass">Wybierz bank.</small>
+            </div>
+            <div class="flex flex-col gap-1.5">
+              <label :class="labelClass" for="loan-number">Nr umowy</label>
+              <InputText
+                id="loan-number"
+                v-model="loan.loanNumber"
+                :invalid="showError('number')"
+                :pt="ptFieldInputText"
+                class="h-11"
+              />
+              <small v-if="showError('number')" :class="errorTextClass">Podaj numer umowy.</small>
             </div>
           </div>
-
-          <div v-if="isConvertMode" class="mb-6">
-            <FormSectionCard title="Zakupy do zamiany na kredyt" :icon="ShoppingCartIcon">
-              <div
-                v-if="purchasesDraftQuery.isFetching.value"
-                class="flex items-center gap-2 text-sm text-surface-500 dark:text-surface-400"
+          <div v-if="personOptions.length > 1" class="flex flex-col gap-1.5">
+            <span :class="labelClass">Osoba</span>
+            <div role="radiogroup" aria-label="Osoba" class="flex flex-wrap gap-1.5">
+              <button
+                v-for="option in personOptions"
+                :key="option.id"
+                type="button"
+                role="radio"
+                :aria-checked="loan.idUser === option.id"
+                class="inline-flex min-h-9 items-center rounded-full border px-3.5 text-sm"
+                :class="chipClass(loan.idUser === option.id)"
+                @click="loan.idUser = option.id"
               >
-                <i class="pi pi-spin pi-spinner" aria-hidden="true" />
-                Wczytywanie podglądu...
-              </div>
-              <template v-else-if="purchasesDraftQuery.data.value">
-                <ul class="flex flex-col gap-1 text-sm">
-                  <li
-                    v-for="p in purchasesDraftQuery.data.value.purchases"
-                    :key="p.id"
-                    class="flex items-center justify-between gap-3 text-surface-700 dark:text-surface-300"
-                  >
-                    <span class="min-w-0 truncate">{{ p.name }}</span>
-                    <span class="shrink-0 font-medium tabular-nums">{{ UtilsService.formatCurrency(p.amount) }}</span>
-                  </li>
-                </ul>
-                <div
-                  class="mt-3 flex items-center justify-between gap-3 border-t border-surface-200 pt-3 text-sm font-semibold text-surface-900 dark:border-surface-700 dark:text-surface-0"
+                {{ option.label }}
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Kwoty i raty -->
+        <section :class="sectionClass" aria-labelledby="loan-section-amounts">
+          <h2 id="loan-section-amounts" class="m-0 text-[15px] font-bold text-surface-900 dark:text-surface-0">
+            Kwoty i raty
+          </h2>
+          <p v-if="isEdit" class="m-0 text-xs text-surface-600 dark:text-surface-400">
+            Liczba rat, kwota raty i pierwsza rata są ustalone - harmonogram już istnieje.
+          </p>
+          <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div class="flex flex-col gap-1.5">
+              <label :class="labelClass" for="loan-amount">Kwota kredytu</label>
+              <InputNumber
+                v-model="loan.amount"
+                input-id="loan-amount"
+                v-bind="currencyProps"
+                :min="0"
+                :invalid="showError('amount')"
+                :pt="{ pcInputText: { root: { class: 'h-12 text-lg! font-bold w-full' } } }"
+                class="w-full"
+                @focus="UtilsService.selectText"
+              />
+              <small v-if="showError('amount')" :class="errorTextClass">Podaj kwotę kredytu.</small>
+              <small v-else-if="isConvertMode && amountDiff !== 0" class="text-sm text-amber-700 dark:text-amber-300">
+                Różnica względem sumy zakupów: {{ UtilsService.formatCurrency(amountDiff) }}
+              </small>
+            </div>
+            <div class="flex flex-col gap-1.5">
+              <label :class="labelClass" for="loan-cost">Prowizja i opłaty</label>
+              <InputNumber
+                v-model="loan.loanCost"
+                input-id="loan-cost"
+                v-bind="currencyProps"
+                :min="0"
+                :pt="{ pcInputText: { root: { class: 'h-12 w-full' } } }"
+                class="w-full"
+                @focus="UtilsService.selectText"
+              />
+            </div>
+            <div class="flex flex-col gap-1.5">
+              <label :class="labelClass" for="loan-installments">Liczba rat</label>
+              <InputNumber
+                v-model="loan.numberOfInstallments"
+                input-id="loan-installments"
+                :min="1"
+                :max="84"
+                show-buttons
+                :disabled="isEdit"
+                :pt="{ pcInputText: { root: { class: 'h-11 w-full' } } }"
+                class="w-full"
+              />
+              <div v-if="!isEdit" class="flex flex-wrap gap-1.5">
+                <button
+                  v-for="n in INSTALLMENT_PRESETS"
+                  :key="n"
+                  type="button"
+                  class="rounded-full border px-2.5 py-0.5 text-xs"
+                  :class="chipClass(loan.numberOfInstallments === n)"
+                  @click="loan.numberOfInstallments = n"
                 >
-                  <span>Razem</span>
-                  <span class="tabular-nums">{{ UtilsService.formatCurrency(selectedPurchasesSum) }}</span>
-                </div>
-                <ul
-                  v-if="purchasesDraftQuery.data.value.warnings.length > 0"
-                  class="mt-4 flex flex-col gap-1 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200"
-                >
-                  <li
-                    v-for="(warning, idx) in purchasesDraftQuery.data.value.warnings"
-                    :key="idx"
-                    class="flex items-start gap-2"
-                  >
-                    <ExclamationTriangleIcon class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                    <span>{{ warning }}</span>
-                  </li>
-                </ul>
-              </template>
-            </FormSectionCard>
-          </div>
-
-          <div v-if="!isConvertMode && proposalId !== null && proposalQuery.data.value" class="mb-6">
-            <FormSectionCard title="Źródło propozycji" :icon="EnvelopeIcon">
-              <dl class="grid grid-cols-1 gap-2 text-sm sm:grid-cols-3">
-                <div>
-                  <dt class="text-surface-500 dark:text-surface-400">Temat</dt>
-                  <dd class="text-surface-800 dark:text-surface-200">{{ proposalQuery.data.value.sourceSubject }}</dd>
-                </div>
-                <div>
-                  <dt class="text-surface-500 dark:text-surface-400">Od</dt>
-                  <dd class="text-surface-800 dark:text-surface-200">
-                    {{ proposalQuery.data.value.originalSenderEmail ?? proposalQuery.data.value.sourceEmailFrom }}
-                  </dd>
-                  <dd
-                    v-if="
-                      proposalQuery.data.value.originalSenderEmail &&
-                      proposalQuery.data.value.sourceEmailFrom &&
-                      proposalQuery.data.value.originalSenderEmail !== proposalQuery.data.value.sourceEmailFrom
-                    "
-                    class="text-xs text-surface-500 dark:text-surface-400"
-                  >
-                    przekazano z: {{ proposalQuery.data.value.sourceEmailFrom }}
-                  </dd>
-                </div>
-                <div>
-                  <dt class="text-surface-500 dark:text-surface-400">Otrzymano</dt>
-                  <dd class="text-surface-800 dark:text-surface-200">
-                    {{ UtilsService.formatDateToString(proposalQuery.data.value.receivedAt) }}
-                  </dd>
-                </div>
-              </dl>
-            </FormSectionCard>
-          </div>
-
-          <div class="flex flex-col gap-6">
-            <FormSectionCard title="Informacje ogólne" :icon="InformationCircleIcon">
-              <div class="flex flex-col gap-5">
-                <div class="flex flex-col gap-2">
-                  <label class="text-sm text-surface-600 dark:text-surface-400" for="loan-name">Nazwa</label>
-                  <InputText
-                    id="loan-name"
-                    v-model="loan.name"
-                    maxlength="50"
-                    :pt="ptFieldInputText"
-                    :class="{ 'p-invalid': showErrorName() }"
-                  />
-                  <small class="min-h-5 text-sm text-red-600 dark:text-red-400">{{
-                    showErrorName() ? 'Pole jest wymagane.' : '\u00a0'
-                  }}</small>
-                </div>
-
-                <div class="grid grid-cols-1 gap-5 lg:grid-cols-2">
-                  <div class="flex flex-col gap-2">
-                    <label class="text-sm text-surface-600 dark:text-surface-400" for="loan-user"
-                      >Wybierz użytkownika</label
-                    >
-                    <div
-                      class="flex min-h-11 overflow-hidden rounded-lg border border-surface-300 bg-surface-0 transition-colors focus-within:border-primary dark:border-surface-600 dark:bg-surface-900"
-                      :class="{ 'border-red-500 dark:border-red-400': showErrorUser() }"
-                    >
-                      <div
-                        class="flex shrink-0 items-center border-r border-surface-300 px-3 text-surface-500 dark:border-surface-600 dark:text-surface-400"
-                      >
-                        <UserIcon class="h-5 w-5" aria-hidden="true" />
-                      </div>
-                      <Select
-                        id="loan-user"
-                        v-model="selectedUser"
-                        data-key="id"
-                        :pt="ptSelectInField"
-                        :options="userSelectOptions"
-                        :option-label="user => user.firstName + ' ' + user.lastName"
-                        placeholder="Wybierz użytkownika"
-                        :loading="userStore.loadingUserNames || userStore.loadingLoggedUserName"
-                        :disabled="!canSelectAnyUser"
-                        @change="loan.idUser = selectedUser ? selectedUser.id : 0"
-                      />
-                    </div>
-                    <small class="min-h-5 text-sm text-red-600 dark:text-red-400">{{
-                      showErrorUser() ? 'Pole jest wymagane.' : '\u00a0'
-                    }}</small>
-                  </div>
-
-                  <div class="flex flex-col gap-2">
-                    <label class="text-sm text-surface-600 dark:text-surface-400" for="loan-bank">Wybierz bank</label>
-                    <div class="flex flex-col gap-3 sm:flex-row sm:items-stretch">
-                      <div
-                        class="flex min-h-11 min-w-0 flex-1 overflow-hidden rounded-lg border border-surface-300 bg-surface-0 transition-colors focus-within:border-primary dark:border-surface-600 dark:bg-surface-900"
-                        :class="{ 'border-red-500 dark:border-red-400': showErrorBank() }"
-                      >
-                        <div
-                          class="flex shrink-0 items-center border-r border-surface-300 px-3 text-surface-500 dark:border-surface-600 dark:text-surface-400"
-                        >
-                          <BuildingLibraryIcon class="h-5 w-5" aria-hidden="true" />
-                        </div>
-                        <Select
-                          id="loan-bank"
-                          v-model="selectedBank"
-                          data-key="id"
-                          :pt="ptSelectInField"
-                          :options="banksQuery.data.value ?? []"
-                          option-label="name"
-                          placeholder="Wybierz bank"
-                          :loading="banksQuery.isFetching.value"
-                          @change="loan.bank = selectedBank ? selectedBank : null"
-                        />
-                      </div>
-                      <OfficeIconButton
-                        title="Dodaj bank"
-                        :icon="banksQuery.isFetching.value ? 'pi pi-spin pi-spinner' : 'pi pi-plus'"
-                        class="text-orange-500"
-                        @click="showNewBankModal = true"
-                      />
-                    </div>
-                    <small class="min-h-5 text-sm text-red-600 dark:text-red-400">{{
-                      showErrorBank() ? 'Pole jest wymagane.' : '\u00a0'
-                    }}</small>
-                  </div>
-                </div>
-
-                <div class="grid grid-cols-1 gap-5 lg:grid-cols-2">
-                  <div class="flex flex-col gap-2">
-                    <label class="text-sm text-surface-600 dark:text-surface-400" for="loan-number"
-                      >Numer kredytu</label
-                    >
-                    <InputText
-                      id="loan-number"
-                      v-model="loan.loanNumber"
-                      maxlength="50"
-                      :pt="ptFieldInputText"
-                      :class="{ 'p-invalid': showErrorNumber() }"
-                    />
-                    <small class="min-h-5 text-sm text-red-600 dark:text-red-400">{{
-                      showErrorNumber() ? 'Pole jest wymagane.' : '\u00a0'
-                    }}</small>
-                  </div>
-                  <div class="flex flex-col gap-2">
-                    <label class="text-sm text-surface-600 dark:text-surface-400" for="loan-date">Z dnia</label>
-                    <DatePicker
-                      id="loan-date"
-                      v-model="loan.date"
-                      :pt="ptDatePickerField"
-                      show-icon
-                      date-format="yy-mm-dd"
-                      :invalid="showErrorDate()"
-                    />
-                    <small class="min-h-5 text-sm text-red-600 dark:text-red-400">{{
-                      showErrorDate() ? 'Pole jest wymagane.' : '\u00a0'
-                    }}</small>
-                  </div>
-                </div>
+                  {{ n }}
+                </button>
               </div>
-            </FormSectionCard>
-
-            <FormSectionCard title="Szczegóły kredytu" :icon="CalculatorIcon">
-              <div class="flex flex-col gap-5">
-                <div class="grid grid-cols-1 gap-5 xl:grid-cols-3">
-                  <div class="flex flex-col gap-2">
-                    <label class="text-sm text-surface-600 dark:text-surface-400" for="loan-amount"
-                      >Kwota kredytu</label
-                    >
-                    <div
-                      class="flex min-h-11 overflow-hidden rounded-lg border border-surface-300 bg-surface-0 transition-colors focus-within:border-primary dark:border-surface-600 dark:bg-surface-900"
-                      :class="{ 'border-red-500 dark:border-red-400': showErrorAmount() }"
-                    >
-                      <div
-                        class="flex shrink-0 items-center border-r border-surface-300 px-3 text-surface-500 dark:border-surface-600 dark:text-surface-400"
-                      >
-                        <BanknotesIcon class="h-5 w-5" aria-hidden="true" />
-                      </div>
-                      <InputNumber
-                        id="loan-amount"
-                        v-model="loan.amount"
-                        :pt="ptInputNumberAmount"
-                        input-class="w-full"
-                        :invalid="showErrorAmount()"
-                        :min-fraction-digits="2"
-                        :max-fraction-digits="2"
-                        mode="currency"
-                        currency="PLN"
-                        locale="pl-PL"
-                        @focus="UtilsService.selectText"
-                      />
-                    </div>
-                    <small
-                      class="min-h-5 text-sm"
-                      :class="
-                        showErrorAmount()
-                          ? 'text-red-600 dark:text-red-400'
-                          : isConvertMode && amountDiffFromSelectedPurchases !== 0
-                            ? 'text-amber-600 dark:text-amber-400'
-                            : 'text-surface-500 dark:text-surface-400'
-                      "
-                      >{{
-                        showErrorAmount()
-                          ? 'Pole jest wymagane.'
-                          : isConvertMode && amountDiffFromSelectedPurchases !== 0
-                            ? `Różnica względem sumy zaznaczonych zakupów: ${UtilsService.formatCurrency(amountDiffFromSelectedPurchases)}`
-                            : ' '
-                      }}</small
-                    >
-                  </div>
-
-                  <div class="flex flex-col gap-2">
-                    <label class="text-sm text-surface-600 dark:text-surface-400" for="loan-cost">Koszt kredytu</label>
-                    <div
-                      class="flex min-h-11 overflow-hidden rounded-lg border border-surface-300 bg-surface-0 transition-colors focus-within:border-primary dark:border-surface-600 dark:bg-surface-900"
-                    >
-                      <div
-                        class="flex shrink-0 items-center border-r border-surface-300 px-3 text-surface-500 dark:border-surface-600 dark:text-surface-400"
-                      >
-                        <CreditCardIcon class="h-5 w-5" aria-hidden="true" />
-                      </div>
-                      <InputNumber
-                        id="loan-cost"
-                        v-model="loan.loanCost"
-                        :pt="ptInputNumberAmount"
-                        input-class="w-full"
-                        :min-fraction-digits="2"
-                        :max-fraction-digits="2"
-                        mode="currency"
-                        currency="PLN"
-                        locale="pl-PL"
-                        @focus="UtilsService.selectText"
-                      />
-                    </div>
-                    <small class="min-h-5 text-sm text-surface-500 dark:text-surface-400">&nbsp;</small>
-                  </div>
-
-                  <div class="flex flex-col gap-2">
-                    <label class="text-sm text-surface-600 dark:text-surface-400" for="loan-installments"
-                      >Ilość rat</label
-                    >
-                    <InputNumber
-                      id="loan-installments"
-                      v-model="loan.numberOfInstallments"
-                      :pt="ptFieldInputText"
-                      mode="decimal"
-                      show-buttons
-                      :min="1"
-                      :max="84"
-                      :disabled="isEdit"
-                    />
-                    <small class="min-h-5 text-sm text-surface-500 dark:text-surface-400">&nbsp;</small>
-                  </div>
-                </div>
-
-                <div class="grid grid-cols-1 gap-5 lg:grid-cols-2">
-                  <div class="flex flex-col gap-2">
-                    <label class="text-sm text-surface-600 dark:text-surface-400" for="loan-installment-amount"
-                      >Kwota raty</label
-                    >
-                    <div
-                      class="flex min-h-11 overflow-hidden rounded-lg border border-surface-300 bg-surface-0 transition-colors focus-within:border-primary dark:border-surface-600 dark:bg-surface-900"
-                      :class="{ 'border-red-500 dark:border-red-400': showErrorInstallmentAmount() }"
-                    >
-                      <div
-                        class="flex shrink-0 items-center border-r border-surface-300 px-3 text-surface-500 dark:border-surface-600 dark:text-surface-400"
-                      >
-                        <BanknotesIcon class="h-5 w-5" aria-hidden="true" />
-                      </div>
-                      <InputNumber
-                        id="loan-installment-amount"
-                        v-model="loan.installmentAmount"
-                        :pt="ptInputNumberAmount"
-                        input-class="w-full"
-                        :invalid="showErrorInstallmentAmount()"
-                        :min-fraction-digits="2"
-                        :max-fraction-digits="2"
-                        :disabled="isEdit"
-                        mode="currency"
-                        currency="PLN"
-                        locale="pl-PL"
-                        @focus="UtilsService.selectText"
-                      />
-                    </div>
-                    <small class="min-h-5 text-sm text-red-600 dark:text-red-400">{{
-                      showErrorInstallmentAmount() ? 'Pole jest wymagane.' : '\u00a0'
-                    }}</small>
-                  </div>
-
-                  <div class="flex flex-col gap-2">
-                    <label class="text-sm text-surface-600 dark:text-surface-400" for="loan-first-date"
-                      >Data pierwszej raty</label
-                    >
-                    <DatePicker
-                      id="loan-first-date"
-                      v-model="loan.firstPaymentDate"
-                      :pt="ptDatePickerField"
-                      :invalid="showErrorFirstDate()"
-                      show-icon
-                      date-format="yy-mm-dd"
-                      :disabled="isEdit"
-                    />
-                    <small class="min-h-5 text-sm text-red-600 dark:text-red-400">{{
-                      showErrorFirstDate() ? 'Pole jest wymagane.' : '\u00a0'
-                    }}</small>
-                  </div>
-                </div>
-
-                <div class="flex flex-col gap-2">
-                  <label class="text-sm text-surface-600 dark:text-surface-400" for="loan-account">Nr konta</label>
-                  <InputMask
-                    id="loan-account"
-                    v-model="loan.accountNumber"
-                    :pt="ptInputMaskField"
-                    :class="{ 'p-invalid': showErrorAccountNumber() }"
-                    mask="99 9999 9999 9999 9999 9999 9999"
-                  />
-                  <small class="min-h-5 text-sm text-red-600 dark:text-red-400">{{
-                    showErrorAccountNumber() ? 'Pole jest wymagane.' : '\u00a0'
-                  }}</small>
-                </div>
-              </div>
-            </FormSectionCard>
-
-            <FormSectionCard title="Dodatkowe informacje" :icon="DocumentTextIcon">
-              <Textarea id="loan-other-info" v-model="loan.otherInfo" :pt="ptTextareaField" rows="5" auto-resize />
-            </FormSectionCard>
+            </div>
+            <div class="flex flex-col gap-1.5">
+              <label :class="labelClass" for="loan-installment-amount">Kwota raty</label>
+              <InputNumber
+                v-model="loan.installmentAmount"
+                input-id="loan-installment-amount"
+                v-bind="currencyProps"
+                :min="0"
+                :disabled="isEdit"
+                :invalid="showError('installmentAmount')"
+                :pt="{ pcInputText: { root: { class: 'h-11 w-full' } } }"
+                class="w-full"
+                @focus="UtilsService.selectText"
+              />
+              <small v-if="showError('installmentAmount')" :class="errorTextClass">Podaj kwotę raty.</small>
+            </div>
+            <div class="flex flex-col gap-1.5">
+              <label :class="labelClass" for="loan-date">Data umowy</label>
+              <DatePicker
+                v-model="loan.date"
+                input-id="loan-date"
+                date-format="dd.mm.yy"
+                show-icon
+                :invalid="showError('date')"
+                :pt="ptDatePickerField"
+              />
+              <small v-if="showError('date')" :class="errorTextClass">Podaj datę umowy.</small>
+            </div>
+            <div class="flex flex-col gap-1.5">
+              <label :class="labelClass" for="loan-first-date">Pierwsza rata</label>
+              <DatePicker
+                v-model="loan.firstPaymentDate"
+                input-id="loan-first-date"
+                date-format="dd.mm.yy"
+                show-icon
+                :disabled="isEdit"
+                :invalid="showError('firstDate')"
+                :pt="ptDatePickerField"
+              />
+              <small v-if="showError('firstDate')" :class="errorTextClass">Podaj datę pierwszej raty.</small>
+            </div>
           </div>
-
-          <div class="mt-8 flex justify-end gap-3">
-            <OfficeButton
-              v-if="!isConvertMode && proposalId !== null"
-              text="odrzuć propozycję"
-              btn-type="office-regular"
-              type="button"
-              :btn-disabled="isSaveBtnDisabled"
-              @click="showIgnoreProposalDialog = true"
+          <div class="flex flex-col gap-1.5">
+            <label :class="labelClass" for="loan-account">Nr konta do spłaty</label>
+            <InputMask
+              id="loan-account"
+              v-model="loan.accountNumber"
+              mask="99 9999 9999 9999 9999 9999 9999"
+              :invalid="showError('account')"
+              :pt="ptFieldInputText"
+              class="h-11 tabular-nums"
             />
-            <OfficeButton
-              :text="isConvertMode ? 'zamień na kredyt' : 'zapisz'"
-              btn-type="office-save"
-              type="submit"
-              :loading="btnShowBusy"
-              :btn-disabled="isSaveBtnDisabled"
-            />
+            <small v-if="showError('account')" :class="errorTextClass">Podaj numer konta.</small>
           </div>
+          <details :open="!!loan.otherInfo" class="group">
+            <summary
+              class="flex cursor-pointer list-none items-center justify-between text-sm font-semibold text-surface-800 dark:text-surface-100"
+            >
+              Dodatkowe informacje
+              <i class="pi pi-chevron-down text-xs transition-transform group-open:rotate-180" aria-hidden="true" />
+            </summary>
+            <Textarea
+              v-model="loan.otherInfo"
+              rows="3"
+              auto-resize
+              :pt="ptTextareaField"
+              class="mt-2"
+              aria-label="Dodatkowe informacje"
+            />
+          </details>
+        </section>
+      </div>
+
+      <!-- Wyliczenia -->
+      <aside
+        aria-labelledby="loan-calc-title"
+        class="flex flex-col gap-3 rounded-2xl border border-surface-200 bg-surface-0 p-4 lg:sticky lg:top-4 lg:mt-[4.75rem] dark:border-surface-700 dark:bg-surface-900"
+      >
+        <h2 id="loan-calc-title" class="m-0 text-[15px] font-bold text-surface-900 dark:text-surface-0">Wyliczenia</h2>
+        <p v-if="!hasCalculation" class="m-0 text-sm text-surface-600 dark:text-surface-400">
+          Podaj liczbę rat i kwotę raty.
+        </p>
+        <template v-else>
+          <dl class="m-0 flex flex-col gap-2 text-sm">
+            <div class="flex justify-between gap-3">
+              <dt class="text-surface-600 dark:text-surface-400">Suma rat</dt>
+              <dd class="m-0 font-semibold tabular-nums text-surface-900 dark:text-surface-0">
+                {{ UtilsService.formatCurrency(sumOfInstallments) }}
+              </dd>
+            </div>
+            <div class="flex justify-between gap-3">
+              <dt class="text-surface-600 dark:text-surface-400">Odsetki</dt>
+              <dd class="m-0 font-semibold tabular-nums text-red-600 dark:text-red-400">
+                {{ UtilsService.formatCurrency(interest) }}
+              </dd>
+            </div>
+            <div class="flex justify-between gap-3">
+              <dt class="text-surface-600 dark:text-surface-400">Prowizja i opłaty</dt>
+              <dd class="m-0 font-semibold tabular-nums text-red-600 dark:text-red-400">
+                {{ UtilsService.formatCurrency(loan.loanCost) }}
+              </dd>
+            </div>
+            <div class="flex justify-between gap-3 border-t border-surface-200 pt-2 dark:border-surface-700">
+              <dt class="font-semibold text-surface-800 dark:text-surface-100">Całkowity koszt</dt>
+              <dd class="m-0 text-base font-bold tabular-nums text-red-600 dark:text-red-400">
+                {{ UtilsService.formatCurrency(totalCost) }}
+              </dd>
+            </div>
+          </dl>
+          <div class="flex flex-col gap-0.5 border-t border-surface-200 pt-3 dark:border-surface-700">
+            <span class="text-xs text-surface-600 dark:text-surface-400">Harmonogram (podgląd)</span>
+            <span class="text-sm font-semibold text-surface-900 dark:text-surface-0">
+              {{ monthDate(loan.firstPaymentDate) }} → {{ monthDate(lastInstallmentDate) }}
+            </span>
+            <span class="text-xs text-surface-600 dark:text-surface-400">
+              {{ loan.numberOfInstallments }} rat po {{ UtilsService.formatCurrency(loan.installmentAmount)
+              }}<template v-if="loan.firstPaymentDate">, {{ loan.firstPaymentDate.getDate() }}. dnia miesiąca</template>
+            </span>
+          </div>
+          <p
+            v-if="!isEdit"
+            class="m-0 rounded-lg bg-blue-50 px-3 py-2 text-xs text-blue-800 dark:bg-blue-950/40 dark:text-blue-200"
+          >
+            Raty zostaną wygenerowane przy zapisie - potem w harmonogramie można je płacić i edytować.
+          </p>
+        </template>
+      </aside>
+    </form>
+
+    <template #bottom>
+      <div class="border-t border-surface-200 bg-surface-0 px-4 py-3 dark:border-surface-700 dark:bg-surface-900">
+        <div class="mx-auto flex max-w-6xl items-center gap-2">
+          <Button
+            v-if="isProposal"
+            label="Odrzuć propozycję"
+            severity="danger"
+            outlined
+            :disabled="busy"
+            @click="showIgnoreDialog = true"
+          />
+          <span class="flex-1" />
+          <Button label="Anuluj" text severity="secondary" class="hidden md:inline-flex" @click="goBack" />
+          <Button
+            :label="isConvertMode ? 'Zamień na kredyt' : isEdit ? 'Zapisz zmiany' : 'Zapisz kredyt'"
+            :loading="saving"
+            :disabled="busy && !saving"
+            class="h-11 flex-1 md:h-auto md:flex-none"
+            @click="save"
+          />
         </div>
-      </form>
-    </div>
+      </div>
+    </template>
   </MainPageShell>
 </template>
-
-<style scoped></style>
