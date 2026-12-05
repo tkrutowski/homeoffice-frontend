@@ -49,7 +49,7 @@
               Na żywo
             </span>
           </Tab>
-          <Tab v-if="authStore.hasAccessAdmin" value="levels">Poziomy logów</Tab>
+          <Tab v-if="authStore.hasAccessAdmin" value="levels">Poziomy<span class="hidden md:inline"> logów</span></Tab>
         </TabList>
         <TabPanels class="px-0!">
           <TabPanel value="history">

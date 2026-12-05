@@ -2,6 +2,8 @@
   import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
   import LogLevelFilter from '@/features/admin/logs/components/LogLevelFilter.vue';
   import LogsTable from '@/features/admin/logs/components/LogsTable.vue';
+  import LogsMobileList from '@/features/admin/logs/components/LogsMobileList.vue';
+  import { useMediaQuery } from '@/composables/useMediaQuery';
   import { useLiveLogs, type LiveLogsStatus } from '@/features/admin/logs/composables/useLiveLogs';
   import { LOG_LEVELS, type LogLevel } from '@/features/admin/logs/types';
 
@@ -9,6 +11,8 @@
   const { entries, status, instance, cursor, start, pause, clear } = useLiveLogs(selectedLevels);
 
   const isPaused = computed(() => status.value === 'paused');
+  // Telefon: lista wpisów zamiast tabeli, zwarty pasek stanu.
+  const isWide = useMediaQuery('(min-width: 768px)');
 
   const STATUS_VIEW: Record<LiveLogsStatus, { label: string; dot: string; text: string }> = {
     idle: {
@@ -44,8 +48,18 @@
 
   // Auto-przewijanie: wyłącza się, gdy użytkownik przewinie w górę; wraca, gdy zjedzie na dół.
   const autoScroll = ref(true);
-  const tableRef = ref<InstanceType<typeof LogsTable> | null>(null);
+  // Tabela (komputer) albo lista (telefon) - obie wystawiają `getScrollContainer()`.
+  const tableRef = ref<{ getScrollContainer(): HTMLElement | null } | null>(null);
   let scrollEl: HTMLElement | null = null;
+
+  // „↓ N nowych”: wpisy, które przyszły po przewinięciu w górę (id rosną z kolejnością przychodzenia).
+  const lastSeenId = ref<number | null>(null);
+  watch(autoScroll, enabled => {
+    lastSeenId.value = enabled ? null : (entries.value.at(-1)?.id ?? null);
+  });
+  const newCount = computed(() =>
+    lastSeenId.value === null ? 0 : entries.value.filter(entry => entry.id > lastSeenId.value!).length
+  );
 
   const scrollToBottom = () => {
     if (scrollEl) scrollEl.scrollTop = scrollEl.scrollHeight;
@@ -64,10 +78,18 @@
     if (enabled) scrollToBottom();
   });
 
-  onMounted(async () => {
+  async function bindScroll() {
+    scrollEl?.removeEventListener('scroll', onScroll);
     await nextTick();
     scrollEl = tableRef.value?.getScrollContainer() ?? null;
     scrollEl?.addEventListener('scroll', onScroll, { passive: true });
+    if (autoScroll.value) scrollToBottom();
+  }
+  // Obrót telefonu / zmiana szerokości okna podmienia tabelę na listę - inny kontener przewijania.
+  watch(isWide, () => void bindScroll());
+
+  onMounted(async () => {
+    await bindScroll();
     start();
   });
   onBeforeUnmount(() => scrollEl?.removeEventListener('scroll', onScroll));
@@ -76,7 +98,57 @@
 </script>
 
 <template>
-  <div class="flex flex-col gap-4">
+  <div v-if="!isWide" class="flex flex-col gap-3">
+    <div class="flex items-center gap-2">
+      <div class="flex min-w-0 flex-1 flex-col">
+        <span class="flex items-center gap-2 text-sm font-semibold" :class="statusView.text">
+          <span class="h-2 w-2 shrink-0 rounded-full" :class="statusView.dot" />
+          <span class="truncate">{{ statusView.label.split(' — ')[0] }}</span>
+        </span>
+        <span class="truncate text-xs text-surface-600 dark:text-surface-400">
+          instancja {{ instance ?? '…' }} · co 1,5 s
+        </span>
+      </div>
+      <Button
+        icon="pi pi-trash"
+        severity="secondary"
+        outlined
+        class="h-11 w-11 shrink-0"
+        aria-label="Wyczyść listę"
+        @click="clear"
+      />
+      <Button
+        :icon="isPaused ? 'pi pi-play' : 'pi pi-pause'"
+        :label="isPaused ? 'Wznów' : 'Wstrzymaj'"
+        :severity="isPaused ? undefined : 'secondary'"
+        :outlined="!isPaused"
+        class="h-11 shrink-0"
+        @click="togglePause"
+      />
+    </div>
+
+    <LogLevelFilter v-model="selectedLevels" :counts="levelCounts" scrollable />
+
+    <LogsMobileList
+      ref="tableRef"
+      :rows="entries"
+      :show-date="false"
+      scroll-height="calc(100dvh - 19.5rem)"
+      empty-title="Czekam na nowe wpisy…"
+      empty-hint="Nowe logi pojawią się tutaj automatycznie."
+    />
+
+    <Button
+      v-if="!autoScroll && newCount > 0"
+      :label="`${newCount} ${newCount === 1 ? 'nowy' : 'nowych'}`"
+      icon="pi pi-arrow-down"
+      rounded
+      class="fixed bottom-[calc(1.5rem+env(safe-area-inset-bottom))] left-1/2 z-20 h-11 -translate-x-1/2 shadow-lg"
+      @click="autoScroll = true"
+    />
+  </div>
+
+  <div v-else class="flex flex-col gap-4">
     <div
       class="flex flex-col gap-4 rounded-xl border border-surface-200 bg-surface-0 p-4 dark:border-surface-700 dark:bg-surface-900"
     >

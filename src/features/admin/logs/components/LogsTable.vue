@@ -2,11 +2,11 @@
   import { computed, ref } from 'vue';
   import { FilterMatchMode } from '@primevue/core/api';
   import type { DataTablePageEvent } from 'primevue/datatable';
-  import { useToast } from 'primevue/usetoast';
   import LogLevelTag from '@/features/admin/logs/components/LogLevelTag.vue';
   import { LOG_LEVEL_STYLES } from '@/features/admin/logs/logLevelStyles';
   import type { LogRow } from '@/features/admin/logs/types';
   import { UtilsService } from '@/service/UtilsService';
+  import { useCopyLogDetails } from '@/features/admin/logs/composables/useCopyLogDetails';
 
   const ROWS_PER_PAGE_KEY = 'rowsPerPageLogs';
 
@@ -33,7 +33,6 @@
     }
   );
 
-  const toast = useToast();
   const tableRef = ref<{ $el: HTMLElement } | null>(null);
 
   const filters = ref({ global: { value: null as string | null, matchMode: FilterMatchMode.CONTAINS } });
@@ -62,29 +61,7 @@
   const rowClass = (row: LogRow) =>
     row.gap ? 'bg-surface-100 italic dark:bg-surface-800' : LOG_LEVEL_STYLES[row.level].row;
 
-  /** Kopiuje do schowka metadane wpisu razem z pełnym komunikatem (np. stacktrace). */
-  async function copyDetails(row: LogRow) {
-    const text = [
-      `Czas: ${UtilsService.formatDateTimeMs(row.timestamp)}`,
-      `Poziom: ${row.level}`,
-      `Wątek: ${row.thread}`,
-      `Instancja: ${row.instance ?? '-'}`,
-      `Logger: ${row.logger}`,
-      '',
-      row.message,
-    ].join('\n');
-    try {
-      await navigator.clipboard.writeText(text);
-      toast.add({
-        severity: 'success',
-        summary: 'Potwierdzenie',
-        detail: 'Skopiowano szczegóły do schowka.',
-        life: 3000,
-      });
-    } catch {
-      toast.add({ severity: 'error', summary: 'Błąd', detail: 'Nie udało się skopiować do schowka.', life: 5000 });
-    }
-  }
+  const copyDetails = useCopyLogDetails();
 
   const timeColumnWidth = computed(() => (props.showDate ? 'min-width: 13rem' : 'min-width: 8rem'));
 
@@ -119,9 +96,13 @@
   >
     <template #header>
       <div class="flex flex-wrap items-center justify-between gap-3 font-sans">
-        <IconField>
+        <IconField class="w-full sm:w-auto">
           <InputIcon class="pi pi-search" />
-          <InputText v-model="filters.global.value" placeholder="Szukaj w wynikach (logger, treść)" class="w-80" />
+          <InputText
+            v-model="filters.global.value"
+            placeholder="Szukaj w wynikach (logger, treść)"
+            class="w-full sm:w-80"
+          />
         </IconField>
         <div class="flex items-center gap-4 text-sm text-surface-600 dark:text-surface-400">
           <span>

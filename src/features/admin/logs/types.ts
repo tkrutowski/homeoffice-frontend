@@ -98,3 +98,6 @@ export const HISTORY_LIMITS = [500, 1000, 2000, 5000] as const;
 export const DEFAULT_HISTORY_LIMIT = 1000;
 /** Maksymalny zakres zapytania o historię (limit backendu). */
 export const MAX_RANGE_DAYS = 7;
+
+/** Szybkie zakresy historii (przyciski Dziś / Ostatnia godzina / 7 dni). */
+export type QuickRange = 'today' | 'hour' | 'week';

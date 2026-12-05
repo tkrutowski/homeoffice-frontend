@@ -4,6 +4,9 @@
   import { useToast } from 'primevue/usetoast';
   import LogLevelFilter from '@/features/admin/logs/components/LogLevelFilter.vue';
   import LogsTable from '@/features/admin/logs/components/LogsTable.vue';
+  import LogsMobileList from '@/features/admin/logs/components/LogsMobileList.vue';
+  import LogsHistoryFilterSheet from '@/features/admin/logs/components/LogsHistoryFilterSheet.vue';
+  import { useMediaQuery } from '@/composables/useMediaQuery';
   import { useLogsRangeQuery } from '@/features/admin/logs/queries/useLogsQueries';
   import {
     DEFAULT_HISTORY_LIMIT,
@@ -13,12 +16,16 @@
     MAX_RANGE_DAYS,
     type LogLevel,
     type LogsRangeParams,
+    type QuickRange,
   } from '@/features/admin/logs/types';
   import { UtilsService } from '@/service/UtilsService';
 
   const API_DATE_FORMAT = 'YYYY-MM-DDTHH:mm:ss';
 
   const toast = useToast();
+  // Telefon: lista wpisów + filtry w arkuszu zamiast formularza i tabeli.
+  const isWide = useMediaQuery('(min-width: 768px)');
+  const showFilters = ref(false);
 
   // Formularz (wartości "robocze"; do zapytania trafiają dopiero po kliknięciu „Pobierz logi”)
   const dateFrom = ref<Date>(moment().startOf('day').toDate());
@@ -72,21 +79,68 @@
     }
   }
 
-  function setQuickRange(from: Date, to: Date) {
+  // Ostatnio wybrany szybki zakres (etykieta paska na telefonie); ręczna zmiana dat = własny zakres.
+  const activeRange = ref<QuickRange | null>('today');
+  let quickDates: [number, number] | null = [dateFrom.value.getTime(), dateTo.value.getTime()];
+  watch([dateFrom, dateTo], ([from, to]) => {
+    if (!quickDates || from?.getTime() !== quickDates[0] || to?.getTime() !== quickDates[1]) activeRange.value = null;
+  });
+
+  function setQuickRange(from: Date, to: Date, range: QuickRange) {
+    quickDates = [from.getTime(), to.getTime()];
     dateFrom.value = from;
     dateTo.value = to;
+    activeRange.value = range;
     fetchLogs();
   }
   const quickToday = () =>
-    setQuickRange(moment().startOf('day').toDate(), moment().add(1, 'day').startOf('day').toDate());
+    setQuickRange(moment().startOf('day').toDate(), moment().add(1, 'day').startOf('day').toDate(), 'today');
   // „Do” = teraz (nowszych wpisów i tak nie ma). Jeden `now` dla obu końców, żeby "7 dni" nie wyszło
   // o minutę ponad limit backendu.
-  const quickLast = (amount: number, unit: 'hour' | 'days') => {
+  const quickLast = (amount: number, unit: 'hour' | 'days', range: QuickRange) => {
     const now = moment();
-    setQuickRange(now.clone().subtract(amount, unit).toDate(), now.toDate());
+    setQuickRange(now.clone().subtract(amount, unit).toDate(), now.toDate(), range);
   };
-  const quickLastHour = () => quickLast(1, 'hour');
-  const quickLastWeek = () => quickLast(MAX_RANGE_DAYS, 'days');
+  const quickLastHour = () => quickLast(1, 'hour', 'hour');
+  const quickLastWeek = () => quickLast(MAX_RANGE_DAYS, 'days', 'week');
+
+  function quick(range: QuickRange) {
+    if (range === 'today') quickToday();
+    else if (range === 'hour') quickLastHour();
+    else quickLastWeek();
+    showFilters.value = false;
+  }
+
+  function fetchFromSheet() {
+    fetchLogs();
+    if (!rangeError.value) showFilters.value = false;
+  }
+
+  function clearFilters() {
+    selectedLevels.value = [...LOG_LEVELS];
+    instance.value = null;
+    limit.value = DEFAULT_HISTORY_LIMIT;
+    quickToday();
+  }
+
+  // Pasek na telefonie: etykieta zakresu + liczba zmienionych filtrów (poziomy, instancja, limit).
+  const RANGE_LABELS: Record<QuickRange, string> = { today: 'Dziś', hour: 'Ostatnia godzina', week: 'Ostatnie 7 dni' };
+  const rangeLabel = computed(() => (activeRange.value ? RANGE_LABELS[activeRange.value] : 'Własny zakres'));
+  const rangeDates = computed(
+    () => `${moment(dateFrom.value).format('DD.MM HH:mm')} – ${moment(dateTo.value).format('DD.MM HH:mm')}`
+  );
+  const activeFilterCount = computed(
+    () =>
+      Number(selectedLevels.value.length !== LOG_LEVELS.length) +
+      Number(!!instance.value?.trim()) +
+      Number(limit.value !== DEFAULT_HISTORY_LIMIT)
+  );
+  const filterSummary = computed(() => {
+    const parts: string[] = [];
+    if (selectedLevels.value.length !== LOG_LEVELS.length) parts.push(`poziomy: ${selectedLevels.value.join(', ')}`);
+    if (instance.value?.trim()) parts.push(`instancja: ${instance.value.trim()}`);
+    return parts.length ? ` · ${parts.join(' · ')}` : '';
+  });
 
   watch(
     () => query.dataUpdatedAt.value,
@@ -112,7 +166,67 @@
 </script>
 
 <template>
-  <div class="flex flex-col gap-4">
+  <div v-if="!isWide" class="flex flex-col gap-3">
+    <div class="flex gap-2">
+      <Button
+        severity="secondary"
+        outlined
+        class="h-12 min-w-0 flex-1 justify-between! px-3!"
+        :aria-label="`Zakres: ${rangeLabel}, ${rangeDates}. Zmień`"
+        @click="showFilters = true"
+      >
+        <span class="flex min-w-0 flex-col items-start text-left">
+          <b class="text-sm text-surface-900 dark:text-surface-0">{{ rangeLabel }}</b>
+          <span class="truncate text-[11px] font-normal text-surface-600 dark:text-surface-400">{{ rangeDates }}</span>
+        </span>
+        <i class="pi pi-chevron-down text-xs" aria-hidden="true" />
+      </Button>
+      <Button
+        icon="pi pi-sliders-h"
+        label="Filtry"
+        outlined
+        class="h-12 shrink-0"
+        :badge="activeFilterCount ? String(activeFilterCount) : undefined"
+        @click="showFilters = true"
+      />
+    </div>
+
+    <Message v-if="truncated" severity="warn" :closable="false" size="small">
+      Wyświetlono najwcześniejsze {{ logs.length }} wpisów — zawęź zakres lub filtry.
+    </Message>
+
+    <LogsMobileList
+      :rows="logs"
+      :loading="query.isFetching.value"
+      history
+      searchable
+      empty-hint="Zmień zakres dat, poziomy lub instancję albo wyczyść wyszukiwanie."
+    >
+      <template #summary>{{ filterSummary }}</template>
+    </LogsMobileList>
+
+    <p class="m-0 text-xs text-surface-600 dark:text-surface-400">
+      Historia z S3 - najnowsze wpisy (do ok. 5 minut) są w zakładce „Na żywo”.
+    </p>
+
+    <LogsHistoryFilterSheet
+      v-model:visible="showFilters"
+      v-model:date-from="dateFrom"
+      v-model:date-to="dateTo"
+      v-model:levels="selectedLevels"
+      v-model:instance="instance"
+      v-model:limit="limit"
+      :active-range="activeRange"
+      :level-counts="levelCounts"
+      :range-error="rangeError"
+      :loading="query.isFetching.value"
+      @quick="quick"
+      @fetch="fetchFromSheet"
+      @clear="clearFilters"
+    />
+  </div>
+
+  <div v-else class="flex flex-col gap-4">
     <div
       class="flex flex-col gap-4 rounded-xl border border-surface-200 bg-surface-0 p-4 dark:border-surface-700 dark:bg-surface-900"
     >
