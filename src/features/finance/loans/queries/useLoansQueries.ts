@@ -10,7 +10,7 @@ import { financeKeys, type LoanPageParams } from '@/features/finance/_shared/que
 import type { StatusType } from '@/types/StatusType';
 import { bindQueryArgs } from '@/config/bindQueryArgs';
 
-export function useLoansPageQuery(params: MaybeRefOrGetter<LoanPageParams>) {
+export function useLoansPageQuery(params: MaybeRefOrGetter<LoanPageParams>, enabled: MaybeRefOrGetter<boolean> = true) {
   const { queryKey, argsFor } = bindQueryArgs(
     () => financeKeys.loans.page(toValue(params)),
     () => [toValue(params)] as const
@@ -18,6 +18,7 @@ export function useLoansPageQuery(params: MaybeRefOrGetter<LoanPageParams>) {
   return useQuery({
     queryKey,
     queryFn: ({ queryKey }) => fetchLoansPage(...argsFor(queryKey)),
+    enabled: computed(() => toValue(enabled)),
   });
 }
 

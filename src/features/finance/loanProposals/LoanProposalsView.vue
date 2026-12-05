@@ -1,24 +1,35 @@
 <script setup lang="ts">
   import { computed, ref } from 'vue';
-  import { FilterMatchMode } from '@primevue/core/api';
-  import router from '@/router';
+  import { useRouter } from 'vue-router';
   import { useToast } from 'primevue/usetoast';
-  import type { AxiosError } from 'axios';
   import ConfirmationDialog from '@/components/ConfirmationDialog.vue';
-  import OfficeIconButton from '@/components/OfficeIconButton.vue';
   import TheMenuFinance from '@/features/finance/_shared/TheMenuFinance.vue';
   import MainPageShell from '@/components/layout/MainPageShell.vue';
   import { UtilsService } from '@/service/UtilsService';
+  import { useFirmsStore } from '@/stores/firms';
+  import { useCardsListQuery } from '@/features/finance/cards/queries/useCardsQueries';
   import { useLoanProposalsListQuery } from '@/features/finance/loanProposals/queries/useLoanProposalsQueries';
   import {
     useDeleteLoanProposalMutation,
     useIgnoreLoanProposalMutation,
   } from '@/features/finance/loanProposals/queries/useLoanProposalsMutations';
   import { LoanProposalStatus, type LoanProposal } from '@/features/finance/loanProposals/types';
+  import { escapeHtml } from '@/features/finance/purchases/usePurchaseLookup';
 
+  /**
+   * Propozycje kredytów / zakupów odczytane z przekazanych e-maili - karty zamiast DataTable. Status jako pigułki
+   * (domyślnie „Do przejrzenia” z liczbą - ten sam klucz co dzwonek i menu). Karta: typ (Kredyt / Zakup - propozycja
+   * może mieć oba), co odczytano, temat, nadawca, data; akcje: Przejrzyj (formularz kredytu albo zakupu), Odrzuć,
+   * Usuń (błędne / odrzucone), przy zaakceptowanych link do utworzonego kredytu / zakupu.
+   */
+  UtilsService.getTypesForFinance();
+
+  const router = useRouter();
   const toast = useToast();
+  const firmsStore = useFirmsStore();
+  const cardsQuery = useCardsListQuery('ALL');
 
-  const statusFilterOptions = [
+  const STATUSES: { label: string; value: LoanProposalStatus | undefined }[] = [
     { label: 'Do przejrzenia', value: LoanProposalStatus.EXTRACTED },
     { label: 'Nowe', value: LoanProposalStatus.NEW },
     { label: 'Błędne', value: LoanProposalStatus.FAILED },
@@ -26,137 +37,136 @@
     { label: 'Odrzucone', value: LoanProposalStatus.IGNORED },
     { label: 'Wszystkie', value: undefined },
   ];
-  const selectedStatus = ref<LoanProposalStatus | undefined>(LoanProposalStatus.EXTRACTED);
+  const status = ref<LoanProposalStatus | undefined>(LoanProposalStatus.EXTRACTED);
+  const proposalsQuery = useLoanProposalsListQuery(status);
+  // Liczba do przejrzenia - ten sam klucz co dzwonek, bez dodatkowego zapytania.
+  const extractedQuery = useLoanProposalsListQuery(LoanProposalStatus.EXTRACTED);
+  const extractedCount = computed(() => extractedQuery.data.value?.length ?? 0);
 
-  const proposalsQuery = useLoanProposalsListQuery(selectedStatus);
-  const proposals = computed(() => proposalsQuery.data.value ?? []);
-  const loading = computed(() => proposalsQuery.isFetching.value);
-
-  const ignoreProposalMutation = useIgnoreLoanProposalMutation();
-  const deleteProposalMutation = useDeleteLoanProposalMutation();
-
-  const filters = ref({
-    global: { value: null, matchMode: FilterMatchMode.CONTAINS },
+  const search = ref('');
+  const proposals = computed(() => {
+    const q = search.value.trim().toLowerCase();
+    const list = [...(proposalsQuery.data.value ?? [])].sort(
+      (a, b) => new Date(b.receivedAt).getTime() - new Date(a.receivedAt).getTime()
+    );
+    if (!q) return list;
+    return list.filter(p =>
+      [p.sourceSubject, p.sourceEmailFrom, p.originalSenderEmail, p.proposedLoan?.name, p.proposedPurchase?.name]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+        .includes(q)
+    );
   });
+  const loading = computed(() => proposalsQuery.isPending.value);
 
-  const statusPillClass = (status: LoanProposalStatus): string => {
-    switch (status) {
-      case LoanProposalStatus.EXTRACTED:
-        return 'bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300';
-      case LoanProposalStatus.FAILED:
-        return 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300';
-      case LoanProposalStatus.ACCEPTED:
-        return 'bg-green-100 text-green-700 dark:bg-green-950 dark:text-green-300';
-      case LoanProposalStatus.IGNORED:
-        return 'bg-surface-100 text-surface-500 dark:bg-surface-800 dark:text-surface-500';
-      case LoanProposalStatus.NEW:
-      default:
-        return 'bg-surface-200 text-surface-700 dark:bg-surface-700 dark:text-surface-300';
-    }
-  };
-  const statusLabel = (status: LoanProposalStatus): string => {
-    return statusFilterOptions.find(option => option.value === status)?.label ?? status;
-  };
-
-  const reviewProposalAsLoan = (proposal: LoanProposal) => {
-    router.push({ name: 'LoanProposalReview', params: { proposalId: proposal.id } });
-  };
-  const reviewProposalAsPurchase = (proposal: LoanProposal) => {
-    router.push({ name: 'PurchaseProposalReview', params: { proposalId: proposal.id } });
-  };
-
-  //
-  //-------------------------------------------------ODRZUĆ PROPOZYCJĘ-------------------------------------------------
-  //
-  const proposalTemp = ref<LoanProposal | null>(null);
-  const showIgnoreConfirmationDialog = ref<boolean>(false);
-  const confirmIgnoreProposal = (proposal: LoanProposal) => {
-    proposalTemp.value = proposal;
-    showIgnoreConfirmationDialog.value = true;
-  };
-  const ignoreConfirmationMessage = computed(() => {
-    if (proposalTemp.value) return `Czy chcesz odrzucić propozycję: <b>${proposalTemp.value.sourceSubject}</b>?`;
-    return 'No message';
-  });
-  const submitIgnore = async () => {
-    if (proposalTemp.value) {
-      await ignoreProposalMutation
-        .mutateAsync(proposalTemp.value.id)
-        .then(() => {
-          toast.add({
-            severity: 'success',
-            summary: 'Potwierdzenie',
-            detail: 'Odrzucono propozycję',
-            life: 3000,
-          });
+  // ===== Opis karty =====
+  const money = (n: number | null | undefined) => UtilsService.formatCurrency(Number(n) || 0) ?? '';
+  const date = (d: Date | string | null) =>
+    d
+      ? new Date(d).toLocaleString('pl-PL', {
+          day: 'numeric',
+          month: 'short',
+          year: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
         })
-        .catch((reason: AxiosError) => {
-          toast.add({
-            severity: 'error',
-            summary: reason?.message,
-            detail: 'Błąd podczas odrzucania propozycji',
-            life: 5000,
-          });
-        });
-    }
-    showIgnoreConfirmationDialog.value = false;
+      : '';
+  function loanSummary(p: LoanProposal) {
+    const l = p.proposedLoan;
+    if (!l) return '';
+    return [
+      l.name,
+      money(l.amount),
+      l.numberOfInstallments ? `${l.numberOfInstallments} × ${money(l.installmentAmount)}` : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+  }
+  function purchaseSummary(p: LoanProposal) {
+    const pp = p.proposedPurchase;
+    if (!pp) return '';
+    const firm = pp.idFirm ? firmsStore.getFirm(pp.idFirm)?.name : null;
+    const card = pp.idCard ? cardsQuery.data.value?.find(c => c.id === pp.idCard)?.name : null;
+    return [firm ?? pp.name, money(pp.amount), card].filter(Boolean).join(' · ');
+  }
+  function sender(p: LoanProposal) {
+    const from = p.originalSenderEmail ?? p.sourceEmailFrom ?? '';
+    const forwarded =
+      p.originalSenderEmail && p.sourceEmailFrom && p.originalSenderEmail !== p.sourceEmailFrom
+        ? ` · przekazano z ${p.sourceEmailFrom}`
+        : '';
+    return `od ${from}${forwarded} · ${date(p.receivedAt)}`;
+  }
+  const statusChip: Record<LoanProposalStatus, { label: string; cls: string }> = {
+    [LoanProposalStatus.EXTRACTED]: {
+      label: 'Do przejrzenia',
+      cls: 'bg-blue-100 text-blue-800 dark:bg-blue-400/15 dark:text-blue-200',
+    },
+    [LoanProposalStatus.NEW]: {
+      label: 'Nowa',
+      cls: 'bg-surface-100 text-surface-700 dark:bg-surface-800 dark:text-surface-200',
+    },
+    [LoanProposalStatus.FAILED]: { label: 'Błędna', cls: 'bg-red-600 text-white' },
+    [LoanProposalStatus.ACCEPTED]: {
+      label: 'Zaakceptowana',
+      cls: 'bg-green-100 text-green-800 dark:bg-green-400/10 dark:text-green-300',
+    },
+    [LoanProposalStatus.IGNORED]: {
+      label: 'Odrzucona',
+      cls: 'bg-surface-100 text-surface-600 dark:bg-surface-800 dark:text-surface-400',
+    },
   };
 
-  //
-  //-------------------------------------------------USUŃ PROPOZYCJĘ-------------------------------------------------
-  //
-  const showDeleteConfirmationDialog = ref<boolean>(false);
-  const confirmDeleteProposal = (proposal: LoanProposal) => {
-    proposalTemp.value = proposal;
-    showDeleteConfirmationDialog.value = true;
-  };
-  const deleteConfirmationMessage = computed(() => {
-    if (proposalTemp.value) return `Czy chcesz usunąć propozycję: <b>${proposalTemp.value.sourceSubject}</b>?`;
-    return 'No message';
+  // ===== Akcje =====
+  const ignoreMutation = useIgnoreLoanProposalMutation();
+  const deleteMutation = useDeleteLoanProposalMutation();
+  const pending = ref<{ kind: 'ignore' | 'delete'; proposal: LoanProposal } | null>(null);
+  const confirmMessage = computed(() => {
+    const p = pending.value;
+    if (!p) return '';
+    const subject = escapeHtml(p.proposal.sourceSubject ?? 'bez tematu');
+    return p.kind === 'ignore'
+      ? `Czy odrzucić propozycję <b>${subject}</b>?`
+      : `Czy usunąć propozycję <b>${subject}</b>?`;
   });
-  const submitDelete = async () => {
-    if (proposalTemp.value) {
-      await deleteProposalMutation
-        .mutateAsync(proposalTemp.value.id)
-        .then(() => {
-          toast.add({
-            severity: 'success',
-            summary: 'Potwierdzenie',
-            detail: 'Usunięto propozycję',
-            life: 3000,
-          });
-        })
-        .catch((reason: AxiosError) => {
-          toast.add({
-            severity: 'error',
-            summary: reason?.message,
-            detail: 'Błąd podczas usuwania propozycji',
-            life: 5000,
-          });
-        });
+  async function confirm() {
+    const p = pending.value;
+    pending.value = null;
+    if (!p) return;
+    try {
+      if (p.kind === 'ignore') await ignoreMutation.mutateAsync(p.proposal.id);
+      else await deleteMutation.mutateAsync(p.proposal.id);
+      toast.add({
+        severity: 'success',
+        summary: p.kind === 'ignore' ? 'Odrzucono propozycję' : 'Usunięto propozycję',
+        life: 3000,
+      });
+    } catch (error) {
+      toast.add({
+        severity: 'error',
+        summary: (error as Error)?.message ?? 'Błąd',
+        detail: p.kind === 'ignore' ? 'Błąd podczas odrzucania propozycji' : 'Błąd podczas usuwania propozycji',
+        life: 5000,
+      });
     }
-    showDeleteConfirmationDialog.value = false;
-  };
+  }
 
-  const refreshProposals = async () => {
-    await proposalsQuery.refetch();
-  };
+  const pillClass = (active: boolean) =>
+    active
+      ? 'border-primary bg-primary/10 font-semibold text-primary'
+      : 'border-surface-300 text-surface-700 hover:border-surface-400 dark:border-surface-600 dark:text-surface-300 dark:hover:border-surface-500';
+  const typeChip = (loan: boolean) =>
+    loan ? 'bg-blue-100 text-blue-800 dark:bg-blue-400/15 dark:text-blue-200' : 'bg-primary/10 text-primary';
 </script>
 
 <template>
   <ConfirmationDialog
-    v-model:visible="showIgnoreConfirmationDialog"
-    :msg="ignoreConfirmationMessage"
-    label="Odrzuć"
-    @save="submitIgnore"
-    @cancel="showIgnoreConfirmationDialog = false"
-  />
-  <ConfirmationDialog
-    v-model:visible="showDeleteConfirmationDialog"
-    :msg="deleteConfirmationMessage"
-    label="Usuń"
-    @save="submitDelete"
-    @cancel="showDeleteConfirmationDialog = false"
+    :visible="pending !== null"
+    :msg="confirmMessage"
+    :label="pending?.kind === 'delete' ? 'Usuń' : 'Odrzuć'"
+    @save="confirm"
+    @cancel="pending = null"
   />
 
   <MainPageShell>
@@ -164,113 +174,128 @@
       <TheMenuFinance />
     </template>
 
-    <Panel class="my-3 mx-2">
-      <DataTable
-        v-model:filters="filters"
-        :value="proposals"
-        striped-rows
-        removable-sort
-        paginator
-        :rows="10"
-        :rows-per-page-options="[5, 10, 20, 50]"
-        size="small"
-        table-style="min-width: 50rem"
-        :global-filter-fields="['sourceSubject', 'sourceEmailFrom', 'originalSenderEmail']"
+    <div class="mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 py-5 md:px-6 md:py-6">
+      <div class="flex flex-col gap-1">
+        <h1 class="m-0 text-2xl font-bold tracking-tight text-surface-900 dark:text-surface-0">Propozycje z e-maila</h1>
+        <p class="m-0 text-sm text-surface-600 dark:text-surface-400">
+          Kredyty i zakupy odczytane z przekazanych wiadomości - przejrzyj i zapisz albo odrzuć.
+        </p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <div role="group" aria-label="Status" class="flex flex-wrap gap-1.5">
+          <button
+            v-for="s in STATUSES"
+            :key="s.label"
+            type="button"
+            class="inline-flex min-h-9 items-center rounded-full border px-3.5 text-sm transition-colors"
+            :class="pillClass(status === s.value)"
+            :aria-pressed="status === s.value"
+            @click="status = s.value"
+          >
+            {{ s.label
+            }}<template v-if="s.value === LoanProposalStatus.EXTRACTED && extractedCount > 0">
+              · {{ extractedCount }}</template
+            >
+          </button>
+        </div>
+        <span class="hidden flex-1 md:block" />
+        <IconField class="w-full md:w-64">
+          <InputIcon class="pi pi-search" />
+          <InputText v-model="search" placeholder="Szukaj: temat, nadawca…" class="w-full" />
+        </IconField>
+      </div>
+
+      <div v-if="loading" class="flex flex-col gap-3">
+        <Skeleton v-for="n in 3" :key="n" height="6rem" border-radius="1rem" />
+      </div>
+      <p
+        v-else-if="proposals.length === 0"
+        class="m-0 rounded-xl border border-dashed border-surface-300 p-8 text-center text-sm text-surface-600 dark:border-surface-600 dark:text-surface-400"
       >
-        <template #header>
-          <div class="flex flex-wrap items-center justify-between gap-4">
-            <div class="flex flex-wrap items-center gap-2">
-              <Select
-                v-model="selectedStatus"
-                :options="statusFilterOptions"
-                option-label="label"
-                option-value="value"
-                class="w-48"
-              />
-              <div
-                class="h-9 w-px shrink-0 bg-surface-300 dark:bg-surface-600"
-                role="presentation"
-                aria-hidden="true"
-              />
-              <OfficeIconButton
-                title="Odśwież listę propozycji"
-                class="text-orange-500"
-                :icon="loading ? 'pi pi-spin pi-spinner' : 'pi pi-refresh'"
-                @click="refreshProposals"
-              />
-            </div>
-            <div class="flex flex-wrap items-center justify-end gap-4">
-              <IconField icon-position="left">
-                <InputIcon>
-                  <i class="pi pi-search" />
-                </InputIcon>
-                <InputText class="max-w-48!" v-model="filters['global'].value" placeholder="wyszukaj..." />
-              </IconField>
-            </div>
-          </div>
+        <template v-if="status === LoanProposalStatus.EXTRACTED">
+          <i class="pi pi-check-circle mr-1 text-green-600 dark:text-green-400" aria-hidden="true" />Nic do przejrzenia.
         </template>
+        <template v-else>Brak propozycji.</template>
+      </p>
 
-        <template #empty>
-          <p v-if="!loading" class="text-surface-500 dark:text-surface-400">
-            Brak propozycji z e-maila do wyświetlenia.
-          </p>
-        </template>
-
-        <Column field="sourceSubject" header="Temat" sortable />
-        <Column header="Nadawca" sortable sort-field="sourceEmailFrom">
-          <template #body="slotProps">
-            {{ slotProps.data.originalSenderEmail ?? slotProps.data.sourceEmailFrom }}
-          </template>
-        </Column>
-        <Column field="receivedAt" header="Otrzymano" sortable>
-          <template #body="slotProps">
-            {{ UtilsService.formatDateToString(slotProps.data.receivedAt) }}
-          </template>
-        </Column>
-        <Column field="status" header="Status" sortable>
-          <template #body="slotProps">
-            <span class="rounded-full px-2 py-0.5 text-xs font-medium" :class="statusPillClass(slotProps.data.status)">
-              {{ statusLabel(slotProps.data.status) }}
+      <article
+        v-for="p in proposals"
+        :key="p.id"
+        class="flex flex-col gap-3 rounded-2xl border border-surface-200 bg-surface-0 p-4 md:flex-row md:items-center dark:border-surface-700 dark:bg-surface-900"
+      >
+        <div class="flex min-w-0 flex-1 flex-col gap-1">
+          <div v-if="p.proposedLoan" class="flex min-w-0 items-center gap-2">
+            <span class="shrink-0 rounded-full px-2 py-0.5 text-xs font-bold" :class="typeChip(true)">Kredyt</span>
+            <span class="truncate text-[15px] font-semibold text-surface-900 dark:text-surface-0">
+              {{ loanSummary(p) }}
             </span>
+          </div>
+          <div v-if="p.proposedPurchase" class="flex min-w-0 items-center gap-2">
+            <span class="shrink-0 rounded-full px-2 py-0.5 text-xs font-bold" :class="typeChip(false)">Zakup</span>
+            <span class="truncate text-[15px] font-semibold text-surface-900 dark:text-surface-0">
+              {{ purchaseSummary(p) }}
+            </span>
+          </div>
+          <span class="truncate text-sm text-surface-700 dark:text-surface-300">
+            {{ p.sourceSubject ?? 'Bez tematu' }}
+          </span>
+          <span class="truncate text-xs text-surface-600 dark:text-surface-400">{{ sender(p) }}</span>
+          <span
+            v-if="p.status === LoanProposalStatus.FAILED && p.failureReason"
+            class="text-xs text-red-600 dark:text-red-400"
+          >
+            {{ p.failureReason }}
+          </span>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2 md:justify-end">
+          <span
+            v-if="status === undefined || p.status !== status"
+            class="rounded-full px-2 py-0.5 text-xs font-semibold"
+            :class="statusChip[p.status].cls"
+          >
+            {{ statusChip[p.status].label }}
+          </span>
+          <template v-if="p.status === LoanProposalStatus.EXTRACTED">
+            <Button label="Odrzuć" text severity="secondary" @click="pending = { kind: 'ignore', proposal: p }" />
+            <Button
+              v-if="p.proposedLoan"
+              :label="p.proposedPurchase ? 'Przejrzyj kredyt' : 'Przejrzyj'"
+              @click="router.push({ name: 'LoanProposalReview', params: { proposalId: p.id } })"
+            />
+            <Button
+              v-if="p.proposedPurchase"
+              :label="p.proposedLoan ? 'Przejrzyj zakup' : 'Przejrzyj'"
+              :outlined="!!p.proposedLoan"
+              @click="router.push({ name: 'PurchaseProposalReview', params: { proposalId: p.id } })"
+            />
           </template>
-        </Column>
-        <Column header="Akcja" :exportable="false" style="max-width: 11rem">
-          <template #body="slotProps">
-            <div class="flex flex-row gap-1 justify-start">
-              <OfficeIconButton
-                v-if="slotProps.data.status === LoanProposalStatus.EXTRACTED && slotProps.data.proposedLoan"
-                class="text-orange-500"
-                title="Przejrzyj jako kredyt"
-                icon="pi pi-percentage"
-                @click="reviewProposalAsLoan(slotProps.data)"
-              />
-              <OfficeIconButton
-                v-if="slotProps.data.status === LoanProposalStatus.EXTRACTED && slotProps.data.proposedPurchase"
-                class="text-orange-500"
-                title="Przejrzyj jako zakup"
-                icon="pi pi-shopping-cart"
-                @click="reviewProposalAsPurchase(slotProps.data)"
-              />
-              <OfficeIconButton
-                v-if="slotProps.data.status === LoanProposalStatus.EXTRACTED"
-                class="text-red-500"
-                title="Odrzuć propozycję"
-                icon="pi pi-times"
-                @click="confirmIgnoreProposal(slotProps.data)"
-              />
-              <OfficeIconButton
-                v-if="[LoanProposalStatus.FAILED, LoanProposalStatus.IGNORED].includes(slotProps.data.status)"
-                class="text-red-500"
-                title="Usuń propozycję"
-                icon="pi pi-trash"
-                @click="confirmDeleteProposal(slotProps.data)"
-              />
-            </div>
+          <template v-else-if="p.status === LoanProposalStatus.ACCEPTED">
+            <router-link
+              v-if="p.createdLoanId"
+              :to="{ name: 'PaymentLoan', params: { id: p.createdLoanId } }"
+              class="text-sm font-semibold text-primary hover:underline"
+            >
+              Otwórz kredyt →
+            </router-link>
+            <router-link
+              v-if="p.createdPurchaseId"
+              :to="{ name: 'Purchase', params: { isEdit: 'true', purchaseId: p.createdPurchaseId } }"
+              class="text-sm font-semibold text-primary hover:underline"
+            >
+              Otwórz zakup →
+            </router-link>
           </template>
-        </Column>
-      </DataTable>
-    </Panel>
+          <Button
+            v-if="p.status === LoanProposalStatus.FAILED || p.status === LoanProposalStatus.IGNORED"
+            label="Usuń"
+            text
+            severity="danger"
+            @click="pending = { kind: 'delete', proposal: p }"
+          />
+        </div>
+      </article>
+    </div>
   </MainPageShell>
 </template>
-
-<style scoped></style>

@@ -10,7 +10,7 @@ import { financeKeys, type FeePageParams } from '@/features/finance/_shared/quer
 import type { StatusType } from '@/types/StatusType';
 import { bindQueryArgs } from '@/config/bindQueryArgs';
 
-export function useFeesPageQuery(params: MaybeRefOrGetter<FeePageParams>) {
+export function useFeesPageQuery(params: MaybeRefOrGetter<FeePageParams>, enabled: MaybeRefOrGetter<boolean> = true) {
   const { queryKey, argsFor } = bindQueryArgs(
     () => financeKeys.fees.page(toValue(params)),
     () => [toValue(params)] as const
@@ -18,6 +18,7 @@ export function useFeesPageQuery(params: MaybeRefOrGetter<FeePageParams>) {
   return useQuery({
     queryKey,
     queryFn: ({ queryKey }) => fetchFeesPage(...argsFor(queryKey)),
+    enabled: computed(() => toValue(enabled)),
   });
 }
 
