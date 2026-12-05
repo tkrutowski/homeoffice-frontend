@@ -3,6 +3,7 @@
   import { useToast } from 'primevue/usetoast';
   import type { AxiosError } from 'axios';
   import PayPaymentDialog from '@/features/finance/payments/PayPaymentDialog.vue';
+  import ConfirmationDialog from '@/components/ConfirmationDialog.vue';
   import { PaymentStatus, type Installment, type Payment } from '@/features/finance/payments/types';
   import type { LoanInstallment } from '@/features/finance/loans/types';
   import type { FeeInstallment } from '@/features/finance/fees/types';
@@ -10,13 +11,15 @@
   import { useUpdateLoanInstallmentMutation } from '@/features/finance/loans/queries/useLoansMutations';
   import { useUpdateFeeInstallmentMutation } from '@/features/finance/fees/queries/useFeesMutations';
   import { installmentErrorMessage } from '@/features/finance/payments/installmentErrors';
+  import { UtilsService } from '@/service/UtilsService';
 
   /**
    * „Zapłać” / „Edytuj wpłatę” dla raty kredytu albo opłaty z listy płatności (`GET /v1/finance/payment`) - bez
    * wchodzenia na stronę płatności. Otwierane przez ref: `open(payment, installment)`. Rata zapłacona (ma datę
    * płatności) otwiera edycję wpłaty; niezapłacona - wpłatę z opcją „Zapłacono kartą kredytową” (karty właściciela,
    * pobierane dopiero po otwarciu okna; przy edycji backend ignoruje kartę). Mutacje unieważniają płatności,
-   * kredyty / opłaty i zakupy.
+   * kredyty / opłaty i zakupy. `remove(payment, installment)` - „Usuń wpłatę” z potwierdzeniem (rata wraca do
+   * „Do zapłaty”; jeśli zapłacono kartą, backend usuwa niespłacony zakup na karcie).
    */
   const toast = useToast();
   const updateLoanInstallment = useUpdateLoanInstallmentMutation();
@@ -26,7 +29,9 @@
   const payment = ref<Payment | null>(null);
   const installment = ref<Installment | null>(null);
 
-  const isEdit = computed(() => !!installment.value?.paymentDate);
+  const isEdit = computed(
+    () => !!installment.value?.paymentDate || installment.value?.paymentStatus === PaymentStatus.PAID
+  );
 
   const cardsQuery = useCardsByUserQuery(
     () => payment.value?.idUser ?? 0,
@@ -89,7 +94,47 @@
     }
   }
 
-  defineExpose({ open });
+  // ===== Usuń wpłatę =====
+  const removeVisible = ref(false);
+  const removeMessage = computed(() => {
+    const i = installment.value;
+    if (!payment.value || !i) return '';
+    const date = i.paymentDate ? i.paymentDate.toLocaleDateString('pl-PL') : '—';
+    return `Czy usunąć wpłatę <b>${payment.value.name}</b> z dnia <b>${date}</b> na kwotę <b>${UtilsService.formatCurrency(
+      i.installmentAmountPaid
+    )}</b>?<br/><small>Jeśli zapłacono kartą, niespłacony zakup na karcie zostanie usunięty.</small>`;
+  });
+
+  function remove(p: Payment, i: Installment) {
+    payment.value = p;
+    installment.value = i;
+    removeVisible.value = true;
+  }
+
+  async function confirmRemove() {
+    const p = payment.value;
+    const i = installment.value;
+    removeVisible.value = false;
+    if (!p || !i) return;
+    const updated = { ...i, paymentDate: null, installmentAmountPaid: 0, paymentStatus: PaymentStatus.TO_PAY };
+    try {
+      if (p.paymentType === 'LOAN') {
+        await updateLoanInstallment.mutateAsync({ installment: updated as LoanInstallment });
+      } else {
+        await updateFeeInstallment.mutateAsync({ installment: updated as FeeInstallment });
+      }
+      toast.add({ severity: 'success', summary: 'Usunięto wpłatę', detail: p.name, life: 3000 });
+    } catch (error) {
+      toast.add({
+        severity: 'error',
+        summary: 'Błąd podczas usuwania wpłaty',
+        detail: installmentErrorMessage(error as AxiosError<{ message?: string }>, paidWhat.value),
+        life: 5000,
+      });
+    }
+  }
+
+  defineExpose({ open, remove });
 </script>
 
 <template>
@@ -104,5 +149,12 @@
     :subtitle="subtitle"
     @save="save"
     @cancel="visible = false"
+  />
+  <ConfirmationDialog
+    v-model:visible="removeVisible"
+    :msg="removeMessage"
+    label="Usuń wpłatę"
+    @save="confirmRemove"
+    @cancel="removeVisible = false"
   />
 </template>

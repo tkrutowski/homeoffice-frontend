@@ -1,4 +1,4 @@
-import { createRouter, createWebHistory } from 'vue-router';
+import { createRouter, createWebHistory, type RouteLocationNormalized } from 'vue-router';
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -37,8 +37,7 @@ import LoanProposalsView from '@/features/finance/loanProposals/LoanProposalsVie
 import FeesView from '@/features/finance/fees/FeesView.vue';
 import FeeView from '@/features/finance/fees/FeeView.vue';
 import PaymentsView from '@/features/finance/payments/PaymentsView.vue';
-import PaymentFeeView from '@/features/finance/payments/PaymentFeeView.vue';
-import PaymentLoanView from '@/features/finance/payments/PaymentLoanView.vue';
+import PaymentScheduleView from '@/features/finance/payments/PaymentScheduleView.vue';
 import PurchasesCurrentView from '@/features/finance/purchases/PurchasesCurrentView.vue';
 import TransactionsView from '@/features/finance/transactions/TransactionsView.vue';
 import TransactionsDashboardView from '@/features/finance/transactions/TransactionsDashboardView.vue';
@@ -334,16 +333,16 @@ const routes = [
   {
     path: '/finance/payment/fee/:id',
     name: 'PaymentFee',
-    component: PaymentFeeView,
-    meta: { mobileModuleBar: true },
-    props: true,
+    component: PaymentScheduleView,
+    meta: { mobileModuleBar: true, mobileFormPage: true },
+    props: (route: RouteLocationNormalized) => ({ kind: 'fee', id: Number(route.params.id) }),
   },
   {
     path: '/finance/payment/loan/:id',
     name: 'PaymentLoan',
-    component: PaymentLoanView,
-    meta: { mobileModuleBar: true },
-    props: true,
+    component: PaymentScheduleView,
+    meta: { mobileModuleBar: true, mobileFormPage: true },
+    props: (route: RouteLocationNormalized) => ({ kind: 'loan', id: Number(route.params.id) }),
   },
   //---------------------------------------------------------------PURCHASE
   {

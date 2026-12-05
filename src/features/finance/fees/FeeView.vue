@@ -211,6 +211,9 @@
     isEdit.value = route.params.isEdit === 'true';
     if (!isEdit.value && copyFromId.value === null) {
       selectedUser.value = resolveSelectedUser(fee.value.idUser);
+    } else if (feeQuery.data.value) {
+      // Dane z cache wypełniły formularz przed wczytaniem listy użytkowników - uzupełnij osobę.
+      selectedUser.value = resolveSelectedUser(fee.value.idUser);
     }
   });
 
@@ -232,7 +235,10 @@
       selectedFirm.value = fee.value.firm;
       selectedUser.value = resolveSelectedUser(fee.value.idUser);
       selectedFeeFrequency.value = fee.value.feeFrequency;
-    }
+    },
+    // `immediate`: opłata bywa już w cache (np. wejście ze strony harmonogramu) - wtedy dane się nie zmieniają
+    // i bez tego formularz zostałby pusty.
+    { immediate: true }
   );
 
   //
@@ -473,6 +479,7 @@
                       <Select
                         id="fee-user"
                         v-model="selectedUser"
+                        data-key="id"
                         :pt="ptSelectInField"
                         :options="userSelectOptions"
                         :option-label="user => user.firstName + ' ' + user.lastName"
@@ -579,6 +586,7 @@
                       <Select
                         id="fee-frequency"
                         v-model="selectedFeeFrequency"
+                        data-key="name"
                         :pt="ptSelectInField"
                         :options="feeFrequencyTypesQuery.data.value ?? []"
                         option-label="viewName"

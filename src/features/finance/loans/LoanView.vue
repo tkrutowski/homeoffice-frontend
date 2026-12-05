@@ -356,7 +356,10 @@
         selectedBank.value = loan.value.bank;
         selectedUser.value = resolveSelectedUser(loan.value.idUser);
       }
-    }
+    },
+    // `immediate`: kredyt bywa już w cache (np. wejście ze strony harmonogramu) - wtedy dane się nie zmieniają
+    // i bez tego formularz zostałby pusty.
+    { immediate: true }
   );
 
   // Backend nie zwraca dla propozycji pełnego obiektu Bank — tylko dopasowane bankId (patrz loanProposalsApi.ts).
@@ -410,8 +413,9 @@
       if (!isConvertMode.value && proposalId.value === null) {
         selectedUser.value = resolveSelectedUser(loan.value.idUser);
       }
-    } else {
-      console.log('onMounted EDIT LOAN');
+    } else if (loanQuery.data.value) {
+      // Dane z cache wypełniły formularz przed wczytaniem listy użytkowników - uzupełnij osobę.
+      selectedUser.value = resolveSelectedUser(loan.value.idUser);
     }
     btnSaveDisabled.value = false;
   });
@@ -736,6 +740,7 @@
                       <Select
                         id="loan-user"
                         v-model="selectedUser"
+                        data-key="id"
                         :pt="ptSelectInField"
                         :options="userSelectOptions"
                         :option-label="user => user.firstName + ' ' + user.lastName"
@@ -765,6 +770,7 @@
                         <Select
                           id="loan-bank"
                           v-model="selectedBank"
+                          data-key="id"
                           :pt="ptSelectInField"
                           :options="banksQuery.data.value ?? []"
                           option-label="name"
