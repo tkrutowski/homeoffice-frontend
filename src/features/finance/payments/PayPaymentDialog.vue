@@ -42,6 +42,12 @@
       required: false,
       default: false,
     },
+    /** Czego dotyczy wpłata (np. nazwa kredytu / opłaty i termin raty) - pod tytułem okna. */
+    subtitle: {
+      type: String,
+      required: false,
+      default: '',
+    },
   });
   const newDate = ref<Date>(props.date);
   const newAmount = ref<number>(props.amount);
@@ -94,9 +100,12 @@
 <template>
   <Dialog modal class="p-fluid min-w-50vw" close-on-escape @abort="cancel" @show="onShow">
     <template #header>
-      <h3 class="">
-        {{ $props.isEdit ? 'Edytuj wpłatę' : 'Dodaj wpłatę' }}
-      </h3>
+      <div class="flex flex-col gap-0.5">
+        <h3 class="m-0">
+          {{ $props.isEdit ? 'Edytuj wpłatę' : 'Dodaj wpłatę' }}
+        </h3>
+        <span v-if="subtitle" class="text-sm text-surface-600 dark:text-surface-400">{{ subtitle }}</span>
+      </div>
     </template>
     <!-- DATE -->
     <div class="flex flex-col mb-3">

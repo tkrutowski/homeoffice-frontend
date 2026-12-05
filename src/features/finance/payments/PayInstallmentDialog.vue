@@ -12,10 +12,11 @@
   import { installmentErrorMessage } from '@/features/finance/payments/installmentErrors';
 
   /**
-   * „Zapłać” dla raty kredytu albo opłaty z listy płatności (`GET /v1/finance/payment`) - bez wchodzenia na stronę
-   * płatności. Otwierane przez ref: `open(payment, installment)`. Opcja „Zapłacono kartą kredytową” jak na stronie
-   * płatności (karty właściciela, pobierane dopiero po otwarciu okna). Mutacje unieważniają płatności, kredyty /
-   * opłaty i zakupy.
+   * „Zapłać” / „Edytuj wpłatę” dla raty kredytu albo opłaty z listy płatności (`GET /v1/finance/payment`) - bez
+   * wchodzenia na stronę płatności. Otwierane przez ref: `open(payment, installment)`. Rata zapłacona (ma datę
+   * płatności) otwiera edycję wpłaty; niezapłacona - wpłatę z opcją „Zapłacono kartą kredytową” (karty właściciela,
+   * pobierane dopiero po otwarciu okna; przy edycji backend ignoruje kartę). Mutacje unieważniają płatności,
+   * kredyty / opłaty i zakupy.
    */
   const toast = useToast();
   const updateLoanInstallment = useUpdateLoanInstallmentMutation();
@@ -25,15 +26,29 @@
   const payment = ref<Payment | null>(null);
   const installment = ref<Installment | null>(null);
 
+  const isEdit = computed(() => !!installment.value?.paymentDate);
+
   const cardsQuery = useCardsByUserQuery(
     () => payment.value?.idUser ?? 0,
     'ACTIVE',
-    () => visible.value
+    () => visible.value && !isEdit.value
   );
   const cards = computed(() => cardsQuery.data.value ?? []);
 
-  const amount = computed(() => Number(installment.value?.installmentAmountToPay) || 0);
-  const date = computed(() => new Date());
+  const amount = computed(() => {
+    const i = installment.value;
+    if (!i) return 0;
+    return Number(isEdit.value ? i.installmentAmountPaid : i.installmentAmountToPay) || 0;
+  });
+  const date = computed(() => installment.value?.paymentDate ?? new Date());
+  const subtitle = computed(() => {
+    const i = installment.value;
+    if (!payment.value || !i) return '';
+    const deadline = i.paymentDeadline
+      ? ` · termin ${i.paymentDeadline.toLocaleDateString('pl-PL', { day: 'numeric', month: 'long', year: 'numeric' })}`
+      : '';
+    return `${payment.value.name}${deadline}`;
+  });
   const paidWhat = computed(() => (payment.value?.paymentType === 'LOAN' ? 'rata' : 'opłata'));
 
   function open(p: Payment, i: Installment) {
@@ -46,20 +61,22 @@
     const p = payment.value;
     const i = installment.value;
     if (!p || !i) return;
+    const withCard = !isEdit.value && !!idCard;
     visible.value = false;
 
     // Kopia - nie zmieniamy obiektu z cache zapytania.
     const updated = { ...i, paymentDate, installmentAmountPaid: paidAmount, paymentStatus: PaymentStatus.PAID };
+    const cardId = withCard ? idCard : null;
     try {
       if (p.paymentType === 'LOAN') {
-        await updateLoanInstallment.mutateAsync({ installment: updated as LoanInstallment, idCard });
+        await updateLoanInstallment.mutateAsync({ installment: updated as LoanInstallment, idCard: cardId });
       } else {
-        await updateFeeInstallment.mutateAsync({ installment: updated as FeeInstallment, idCard });
+        await updateFeeInstallment.mutateAsync({ installment: updated as FeeInstallment, idCard: cardId });
       }
       toast.add({
         severity: 'success',
-        summary: 'Zapłacono',
-        detail: idCard ? `${p.name}: na karcie dodano zakup do spłaty.` : p.name,
+        summary: isEdit.value ? 'Zmieniono wpłatę' : 'Zapłacono',
+        detail: withCard ? `${p.name}: na karcie dodano zakup do spłaty.` : p.name,
         life: 3000,
       });
     } catch (error) {
@@ -80,9 +97,11 @@
     v-model:visible="visible"
     :amount="amount"
     :date="date"
-    allow-card
+    :is-edit="isEdit"
+    :allow-card="!isEdit"
     :cards="cards"
     :cards-loading="cardsQuery.isFetching.value"
+    :subtitle="subtitle"
     @save="save"
     @cancel="visible = false"
   />

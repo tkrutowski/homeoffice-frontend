@@ -25,4 +25,11 @@
   ::file-selector-button {
     border-color: var(--color-gray-200, currentcolor);
   }
+
+  /* Tailwind 4 ustawia przyciskom `cursor: default` - przywracamy „łapkę” (jak w v3), żeby było widać, że element
+     jest klikalny. Klasa `cursor-*` na elemencie nadal wygrywa (utilities są po warstwie base). */
+  button:not(:disabled),
+  [role='button']:not(:disabled) {
+    cursor: pointer;
+  }
 }

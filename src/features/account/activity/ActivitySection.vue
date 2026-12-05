@@ -5,8 +5,8 @@
   import { useMyActivityQuery } from '@/features/account/activity/queries/useActivityQueries';
   import type { AccountActivityAction } from '@/features/account/activity/types';
 
-  // Wywołane defensywnie: moment.locale('pl') jest dziś wołane lokalnie tylko w UserPayments.vue,
-  // więc bez tego kolejność ładowania widoków mogłaby wymusić angielskie napisy "X hours ago".
+  // Wywołane defensywnie: globalnie nikt nie ustawia moment.locale('pl'), więc bez tego
+  // napisy względne byłyby po angielsku ("X hours ago").
   moment.locale('pl');
 
   const activityQuery = useMyActivityQuery(10);
