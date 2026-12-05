@@ -87,6 +87,9 @@ export const financeKeys = {
   purchases: {
     all: () => [...financeKeys.all, 'purchases'] as const,
     page: (params: PurchasePageParams) => [...financeKeys.purchases.all(), 'page', params] as const,
+    /** „Wszystkie zakupy” z „Pokaż więcej” - `params` bez `page`. */
+    infinite: (params: Omit<PurchasePageParams, 'page'>) =>
+      [...financeKeys.purchases.all(), 'infinite', params] as const,
     detail: (id: number) => [...financeKeys.purchases.all(), 'detail', id] as const,
     current: (userId: number | null) => [...financeKeys.purchases.all(), 'current', userId] as const,
     sumToPay: () => [...financeKeys.purchases.all(), 'sum-to-pay'] as const,

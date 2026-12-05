@@ -11,7 +11,14 @@ export type PurchasesPageResult = {
   totalPages: number;
 };
 
-export function parsePurchase(p: Purchase | any): Purchase {
+/** Zakup z JSON-a - daty jako tekst (albo już `Date`). */
+type RawPurchase = Omit<Purchase, 'purchaseDate' | 'paymentDeadline' | 'paymentDate'> & {
+  purchaseDate: string | Date | null;
+  paymentDeadline: string | Date | null;
+  paymentDate: string | Date | null;
+};
+
+export function parsePurchase(p: RawPurchase): Purchase {
   return {
     ...p,
     purchaseDate: p.purchaseDate ? new Date(p.purchaseDate) : null,
@@ -98,7 +105,7 @@ export async function fetchPurchasesCurrent(userId: number): Promise<Map<string,
 
   const map = new Map<string, Purchase[]>();
   for (const [deadline, purchases] of Object.entries(raw)) {
-    map.set(deadline, (purchases as any[]).map(parsePurchase));
+    map.set(deadline, (purchases as RawPurchase[]).map(parsePurchase));
   }
   return map;
 }

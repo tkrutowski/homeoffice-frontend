@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/vue-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/vue-query';
 import { computed, toValue, type MaybeRefOrGetter } from 'vue';
 import type { PurchasePageParams } from '@/features/finance/_shared/queryKeys';
 import { financeKeys } from '@/features/finance/_shared/queryKeys';
@@ -67,5 +67,25 @@ export function usePurchasesByYearAndUserQuery(
     queryKey,
     queryFn: ({ queryKey }) => fetchPurchasesByYearAndUser(...argsFor(queryKey)),
     enabled: computed(() => toValue(enabled)),
+  });
+}
+
+/** Strony `GET /purchase/page` doczytywane przyciskiem „Pokaż więcej” („Wszystkie zakupy”). */
+export function usePurchasesInfiniteQuery(params: MaybeRefOrGetter<Omit<PurchasePageParams, 'page'>>) {
+  const { queryKey, argsFor } = bindQueryArgs(
+    () => financeKeys.purchases.infinite(toValue(params)),
+    () => [toValue(params)] as const
+  );
+  return useInfiniteQuery({
+    queryKey,
+    queryFn: ({ queryKey, pageParam }) => {
+      const [baseParams] = argsFor(queryKey);
+      return fetchPurchasesPage({ ...baseParams, page: pageParam });
+    },
+    initialPageParam: 0,
+    getNextPageParam: (lastPage, allPages) => {
+      const loaded = allPages.reduce((sum, page) => sum + page.content.length, 0);
+      return lastPage.content.length > 0 && loaded < lastPage.totalElements ? lastPage.number + 1 : undefined;
+    },
   });
 }

@@ -25,6 +25,8 @@
     'transactions-saved': [];
     'purchases-saved': [];
   }>();
+  /** `label` - przycisk z napisem (PrimeVue, obramowany) zamiast samej ikony w pasku narzędzi. */
+  defineProps<{ label?: string }>();
 
   const toast = useToast();
   const importStore = useBankCsvImportStore();
@@ -301,7 +303,18 @@
     @change="onFileSelected"
   />
 
+  <Button
+    v-if="label"
+    :label="label"
+    :icon="isBusy ? 'pi pi-spin pi-spinner' : 'pi pi-upload'"
+    :severity="isReady ? undefined : 'secondary'"
+    outlined
+    :disabled="isBusy"
+    title="Importuj transakcje/zakupy z pliku CSV Millenium Bank"
+    @click="onImportButtonClick"
+  />
   <OfficeIconButton
+    v-else
     class="text-primary"
     title="Importuj transakcje/zakupy z pliku CSV Millenium Bank"
     icon="pi pi-upload"

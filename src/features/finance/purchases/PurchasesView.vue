@@ -1,733 +1,518 @@
 <script setup lang="ts">
-  import { FilterMatchMode } from '@primevue/core/api';
-  import { computed, watch, ref } from 'vue';
-  import router from '@/router';
-  import { UtilsService } from '@/service/UtilsService';
-  import StatusButton from '@/components/StatusButton.vue';
-  import type { Purchase } from '@/features/finance/purchases/types';
-  import { installmentPurchaseTag } from '@/features/finance/purchases/installmentPurchase';
-  import ConfirmationDialog from '@/components/ConfirmationDialog.vue';
+  import { computed, ref, watch } from 'vue';
+  import { useRouter } from 'vue-router';
+  import Popover from 'primevue/popover';
   import TheMenuFinance from '@/features/finance/_shared/TheMenuFinance.vue';
   import MainPageShell from '@/components/layout/MainPageShell.vue';
-  import OfficeIconButton from '@/components/OfficeIconButton.vue';
-  import BankCsvImportControl from '@/features/finance/transactions/BankCsvImportControl.vue';
-
-  import { useToast } from 'primevue/usetoast';
-  import type { PurchasePageParams } from '@/features/finance/_shared/queryKeys';
-  import {
-    usePurchasesPageQuery,
-    usePurchasesSumToPayQuery,
-  } from '@/features/finance/purchases/queries/usePurchasesQueries';
-  import {
-    useDeletePurchaseMutation,
-    useUpdatePurchaseStatusMutation,
-  } from '@/features/finance/purchases/queries/usePurchasesMutations';
-
-  import type { StatusType } from '@/types/StatusType';
-  import type { DataTablePageEvent } from 'primevue/datatable';
-  import type { AxiosError } from 'axios';
-  import { PaymentStatus } from '@/features/finance/payments/types';
-  import { useCardsListQuery } from '@/features/finance/cards/queries/useCardsQueries';
-  import { findCardById } from '@/features/finance/cards/api/cardsApi';
-  import { useFirmsStore } from '@/stores/firms';
-  import { useUsersStore } from '@/stores/users';
+  import { UtilsService } from '@/service/UtilsService';
+  import { TranslationService } from '@/service/TranslationService';
   import { useAuthorizationStore } from '@/stores/authorization';
+  import { useFirmsStore } from '@/stores/firms';
+  import { useMediaQuery } from '@/composables/useMediaQuery';
+  import { useFinancePerson } from '@/features/finance/_shared/useFinancePerson';
+  import FinancePersonPills from '@/features/finance/_shared/FinancePersonPills.vue';
+  import type { PurchasePageParams } from '@/features/finance/_shared/queryKeys';
+  import { usePurchasesInfiniteQuery } from '@/features/finance/purchases/queries/usePurchasesQueries';
+  import { useCardsListQuery } from '@/features/finance/cards/queries/useCardsQueries';
+  import { PaymentStatus } from '@/features/finance/payments/types';
+  import type { Purchase } from '@/features/finance/purchases/types';
+  import type { StatusType } from '@/types/StatusType';
+  import { installmentPurchaseTag } from '@/features/finance/purchases/installmentPurchase';
+  import {
+    isPurchaseOpen,
+    purchasesLabel,
+    sumPurchases,
+    usePurchaseLookup,
+  } from '@/features/finance/purchases/usePurchaseLookup';
+  import PurchasesHeader from '@/features/finance/purchases/PurchasesHeader.vue';
+  import PurchaseActions from '@/features/finance/purchases/PurchaseActions.vue';
+  import PurchaseRowMenu from '@/features/finance/purchases/PurchaseRowMenu.vue';
+  import PurchaseSelectionBar from '@/features/finance/purchases/PurchaseSelectionBar.vue';
 
-  const toast = useToast();
-  const cardsQuery = useCardsListQuery('ALL');
-  const cards = computed(() => cardsQuery.data.value ?? []);
-  const firmsStore = useFirmsStore();
-  const usersStore = useUsersStore();
+  /**
+   * Wszystkie zakupy (`GET /purchase/page`, „Pokaż więcej” po 50, od najnowszych): wyszukiwanie, status, karta,
+   * firma, data zakupu (dokładnie / przed / po), osoba; lista pogrupowana po miesiącu zakupu. Zaznaczanie otwartych
+   * zakupów → „Oznacz jako spłacone” / „Zamień na kredyt”. Telefon: filtry w arkuszu od dołu.
+   */
+  UtilsService.getTypesForFinance();
+
+  const PAGE_SIZE = 50;
+  const STATUS_KEY = 'selectedFilterPurchases';
+
+  const router = useRouter();
   const authorizationStore = useAuthorizationStore();
+  const firmsStore = useFirmsStore();
+  const cardsQuery = useCardsListQuery('ALL');
+  const isMd = useMediaQuery('(min-width: 768px)');
+  const { firmName, cardName } = usePurchaseLookup();
 
-  // Bez uprawnienia READ_ALL użytkownik widzi tylko swoje zakupy — kolumna „Użytkownik” jest wtedy zbędna.
-  const canSeeAllUsers = computed(() => authorizationStore.hasAccessFinancePurchaseReadAll);
-
-  const rowsPerPage = ref<number>(parseInt(localStorage.getItem('rowsPerPagePurchases') || '10', 10));
-  const currentPage = ref<number>(0);
-  const sortField = ref<string>('id');
-  const sortOrder = ref<number>(-1); // 1 = ASC, -1 = DESC
-
-  const updatePurchaseStatusMutation = useUpdatePurchaseStatusMutation();
-  const deletePurchaseMutation = useDeletePurchaseMutation();
-
-  //filter
-  const filters = ref();
-  const initFilters = () => {
-    filters.value = {
-      global: { value: null, matchMode: FilterMatchMode.CONTAINS },
-      idUser: { value: null, matchMode: FilterMatchMode.EQUALS },
-      name: { value: null, matchMode: FilterMatchMode.CONTAINS },
-      idFirm: { value: null, matchMode: FilterMatchMode.EQUALS },
-      idCard: { value: null, matchMode: FilterMatchMode.EQUALS },
-      purchaseDate: {
-        constraints: [{ value: null, matchMode: FilterMatchMode.DATE_IS }],
-      },
-    };
-  };
-  initFilters();
-  const clearFilter = () => {
-    initFilters();
-  };
-  const firmFilter = computed(() => {
-    return firmsStore.firms.sort((a, b) => a.name.localeCompare(b.name));
-  });
-
-  const userFilter = computed(() => {
-    return [...usersStore.userNames].sort((a, b) => {
-      const nameA = `${a.firstName} ${a.lastName}`;
-      const nameB = `${b.firstName} ${b.lastName}`;
-      return nameA.localeCompare(nameB);
-    });
-  });
-
-  const cardFilter = computed(() => {
-    return [...cards.value].sort((a, b) => a.name.localeCompare(b.name));
-  });
-
-  const expandedRows = ref([]);
-  const purchaseTemp = ref<Purchase | null>(null);
-
-  //
-  //--------------------------------DISPLAY FILTER
-  //
-  // Initialize filter from localStorage or default to 'ALL'
-  const savedFilter = localStorage.getItem('selectedFilterPurchases') as StatusType | null;
-  const filter = ref<StatusType>(savedFilter || 'ALL');
-
-  // Apply saved filter to filters object on initialization
-  if (savedFilter && (savedFilter === 'TO_PAY' || savedFilter === 'PAID')) {
-    filters.value.paymentStatus = { value: savedFilter, matchMode: FilterMatchMode.EQUALS };
+  // ===== Osoba (z READ_ALL także „Wszyscy”) =====
+  const ALL_PEOPLE = -1;
+  const canSeeAll = computed(() => authorizationStore.hasAccessFinancePurchaseReadAll);
+  const person = useFinancePerson(canSeeAll, { storageKey: 'purchasesListSelectedUserId' });
+  const allPeople = ref(false);
+  const personOptions = computed(() =>
+    canSeeAll.value ? [...person.options.value, { id: ALL_PEOPLE, label: 'Wszyscy' }] : person.options.value
+  );
+  const selectedPerson = computed(() => (allPeople.value ? ALL_PEOPLE : person.personId.value));
+  function selectPerson(id: number) {
+    allPeople.value = id === ALL_PEOPLE;
+    if (id !== ALL_PEOPLE) person.select(id);
   }
 
-  const setFilter = async (selectedFilter: StatusType) => {
-    filter.value = selectedFilter;
-    localStorage.setItem('selectedFilterPurchases', selectedFilter);
+  // ===== Filtry =====
+  type StatusFilter = Extract<StatusType, 'TO_PAY' | 'PAID' | 'ALL'>;
+  const STATUS_FILTERS: { value: StatusFilter; label: string }[] = [
+    { value: 'TO_PAY', label: 'Do spłaty' },
+    { value: 'PAID', label: 'Spłacone' },
+    { value: 'ALL', label: 'Wszystkie' },
+  ];
+  const savedStatus = localStorage.getItem(STATUS_KEY);
+  const status = ref<StatusFilter>(STATUS_FILTERS.find(f => f.value === savedStatus)?.value ?? 'ALL');
+  watch(status, value => localStorage.setItem(STATUS_KEY, value));
 
-    // Add status filter to filters
-    if (selectedFilter === 'TO_PAY' || selectedFilter === 'PAID') {
-      filters.value.paymentStatus = { value: selectedFilter, matchMode: FilterMatchMode.EQUALS };
-    } else {
-      delete filters.value.paymentStatus;
-    }
-    currentPage.value = 0;
-  };
-
-  const dateComparisonTypeFromMatchMode = (matchMode: string): string => {
-    if (matchMode === 'dateBefore') return 'BEFORE';
-    if (matchMode === 'dateAfter') return 'AFTER';
-    return 'EQUALS';
-  };
-
-  const purchasePageParams = computed<PurchasePageParams>(() => {
-    const params: PurchasePageParams = {
-      page: currentPage.value,
-      size: rowsPerPage.value,
-      sort: sortField.value,
-      direction: sortOrder.value > 0 ? 'ASC' : 'DESC',
-    };
-
-    const f = filters.value;
-    if (f?.global?.value) params.globalFilter = f.global.value;
-    if (f?.idUser?.value?.id) params.userId = f.idUser.value.id;
-    if (f?.name?.value) params.name = f.name.value;
-    if (f?.idFirm?.value) params.idFirm = f.idFirm.value;
-    if (f?.idCard?.value) params.idCard = f.idCard.value;
-
-    const dateConstraint = f?.purchaseDate?.constraints?.[0];
-    if (dateConstraint?.value) {
-      const date = new Date(dateConstraint.value);
-      const year = date.getFullYear();
-      const month = String(date.getMonth() + 1).padStart(2, '0');
-      const day = String(date.getDate()).padStart(2, '0');
-      params.purchaseDate = `${year}-${month}-${day}`;
-      params.dateComparisonType = dateComparisonTypeFromMatchMode(dateConstraint.matchMode);
-    }
-
-    if (f?.paymentStatus?.value) params.status = f.paymentStatus.value;
-
-    return params;
+  const search = ref('');
+  const debouncedSearch = ref('');
+  let searchTimer: ReturnType<typeof setTimeout> | null = null;
+  watch(search, value => {
+    if (searchTimer) clearTimeout(searchTimer);
+    const text = value.trim();
+    // Backend szuka od 3 znaków; krócej = bez filtra.
+    searchTimer = setTimeout(() => (debouncedSearch.value = text.length >= 3 ? text : ''), 400);
   });
 
-  const purchasesQuery = usePurchasesPageQuery(purchasePageParams);
-  const purchases = computed(() => purchasesQuery.data.value?.content ?? []);
-  const totalPurchases = computed(() => purchasesQuery.data.value?.totalElements ?? 0);
-  const loadingPurchases = computed(() => purchasesQuery.isFetching.value);
+  const cardId = ref<number | null>(null);
+  const firmId = ref<number | null>(null);
+  type DateMode = 'EQUALS' | 'BEFORE' | 'AFTER';
+  const DATE_MODES: { value: DateMode; label: string }[] = [
+    { value: 'EQUALS', label: 'Dokładnie' },
+    { value: 'BEFORE', label: 'Przed' },
+    { value: 'AFTER', label: 'Po' },
+  ];
+  const dateMode = ref<DateMode>('AFTER');
+  const date = ref<Date | null>(null);
 
-  const purchasesSumToPayQuery = usePurchasesSumToPayQuery();
-  const purchasesSumToPay = computed(() => purchasesSumToPayQuery.data.value ?? 0);
-
-  firmsStore.getFirmsFromDb();
-  if (usersStore.userNames.length === 0) usersStore.getUserNamesFromDb();
-
-  const getUserFullName = (idUser: number): string => {
-    return usersStore.getUserNameFullName(idUser);
-  };
-
-  const getFirmName = (idFirm: number): string => {
-    const firm = firmsStore.getFirm(idFirm);
-    return firm?.name || '';
-  };
-
-  const getCardName = (idCard: number): string => {
-    const card = findCardById(cards.value, idCard);
-    return card?.name || '';
-  };
-
-  const filteredPurchaseAmount = computed(() => {
-    let sum = 0;
-    purchases.value.forEach((purchase: Purchase) => {
-      if (purchase.paymentStatus === PaymentStatus.TO_PAY) {
-        sum += Number(purchase.amount);
-      }
-    });
-    return sum;
+  const cardOptions = computed(() => cardsQuery.data.value ?? []);
+  const firmOptions = computed(() => [...firmsStore.firms].sort((a, b) => a.name.localeCompare(b.name, 'pl')));
+  const dateLabel = computed(() => {
+    if (!date.value) return 'Data zakupu';
+    const mode = DATE_MODES.find(m => m.value === dateMode.value)?.label.toLowerCase();
+    return `${mode} ${date.value.toLocaleDateString('pl-PL', { day: 'numeric', month: 'short', year: 'numeric' })}`;
   });
-
-  //
-  //---------------------------------------------STATUS CHANGE--------------------------------------------------
-  //
-  const showStatusChangeConfirmationDialog = ref<boolean>(false);
-  const confirmStatusChange = (purchase: Purchase) => {
-    purchaseTemp.value = purchase;
-    showStatusChangeConfirmationDialog.value = true;
-  };
-  /** Zakup CONVERTED nie ma statusu do przełączenia — przycisk statusu działa wtedy jak link do powiązanego kredytu. */
-  const onStatusButtonClick = (purchase: Purchase) => {
-    if (purchase.paymentStatus === PaymentStatus.CONVERTED) {
-      if (purchase.idLoan) router.push({ name: 'Loan', params: { isEdit: 'true', loanId: purchase.idLoan } });
-      return;
-    }
-    confirmStatusChange(purchase);
-  };
-  const changeStatusConfirmationMessage = computed(() => {
-    if (purchaseTemp.value)
-      return `Czy chcesz zmienić status zakupu: <b>${purchaseTemp.value?.name}</b> na <b>${
-        purchaseTemp.value?.paymentStatus === PaymentStatus.PAID ? 'Do spłaty' : 'Spłacony'
-      }</b>?`;
-    return 'No message';
-  });
-  const submitChangeStatus = async () => {
-    console.log('submitChangeStatus()');
-    if (purchaseTemp.value) {
-      const newStatus: PaymentStatus =
-        purchaseTemp.value.paymentStatus === PaymentStatus.PAID ? PaymentStatus.TO_PAY : PaymentStatus.PAID;
-      await updatePurchaseStatusMutation
-        .mutateAsync({ purchaseId: purchaseTemp.value.id, status: newStatus })
-        .then(() => {
-          toast.add({
-            severity: 'success',
-            summary: 'Potwierdzenie',
-            detail: 'Zmieniono status zakupu: ' + purchaseTemp.value?.name,
-            life: 3000,
-          });
-        })
-        .catch((reason: AxiosError) => {
-          toast.add({
-            severity: 'error',
-            summary: reason?.message,
-            detail: 'Błąd podczas zmiany statusu: ' + purchaseTemp.value?.name,
-            life: 3000,
-          });
-        });
-    }
-    showStatusChangeConfirmationDialog.value = false;
-  };
-
-  //
-  //-------------------------------------------------DELETE PURCHASE-------------------------------------------------
-  //
-  const showDeleteConfirmationDialog = ref<boolean>(false);
-  const confirmDeletePurchase = (purchase: Purchase) => {
-    purchaseTemp.value = purchase;
-    showDeleteConfirmationDialog.value = true;
-  };
-  const deleteConfirmationMessage = computed(() => {
-    if (purchaseTemp.value) return `Czy chcesz usunąc zakup: <b>${purchaseTemp.value?.name}</b>?`;
-    return 'No message';
-  });
-  const submitDelete = async () => {
-    console.log('submitDelete()');
-    if (purchaseTemp.value) {
-      await deletePurchaseMutation
-        .mutateAsync(purchaseTemp.value.id)
-        .then(() => {
-          toast.add({
-            severity: 'success',
-            summary: 'Potwierdzenie',
-            detail: 'Usunięto zakup: ' + purchaseTemp.value?.name,
-            life: 3000,
-          });
-        })
-        .catch((reason: AxiosError) => {
-          toast.add({
-            severity: 'error',
-            summary: reason?.message,
-            detail: 'Błąd podczas usuwania zakupu: ' + purchaseTemp.value?.name,
-            life: 5000,
-          });
-        });
-    }
-    showDeleteConfirmationDialog.value = false;
-  };
-
-  //
-  //-------------------------------------------------EDIT PURCHASE-------------------------------------------------
-  //
-  const editItem = (item: Purchase) => {
-    const purchaseItem: Purchase = JSON.parse(JSON.stringify(item));
-    console.log('EDIT: ', purchaseItem);
-    router.push({
-      name: 'Purchase',
-      params: { isEdit: 'true', purchaseId: purchaseItem.id },
-    });
-  };
-
-  const goToNewPurchase = () => {
-    router.push({ name: 'Purchase', params: { isEdit: 'false', purchaseId: 0 } });
-  };
-
-  const handlePageChange = async (event: DataTablePageEvent) => {
-    console.log('handlePageChange()', event);
-    rowsPerPage.value = event.rows;
-    localStorage.setItem('rowsPerPagePurchases', event.rows.toString());
-    currentPage.value = event.page;
-  };
-
-  const handleSort = async (event: any) => {
-    console.log('handleSort()', event);
-    sortField.value = event.sortField;
-    sortOrder.value = event.sortOrder;
-    currentPage.value = 0;
-  };
-
-  const handleFilter = async () => {
-    console.log('handleFilter()', filters.value);
-    currentPage.value = 0;
-  };
-
-  //
-  //-------------SELECTED PURCHASES
-  //
-  const selectedPurchases = ref<Purchase[]>([]);
-  const selectedPurchaseAmount = computed(() => {
-    let sum = 0;
-    selectedPurchases.value.forEach((purchase: Purchase) => {
-      if (purchase.paymentStatus === PaymentStatus.TO_PAY) {
-        sum += Number(purchase.amount);
-      }
-    });
-    return sum;
-  });
-
-  /** Zakup CONVERTED nie może być ponownie wybrany do konwersji ani zapłaty — usuwamy go z zaznaczenia od razu po kliknięciu. */
-  const onRowSelect = (event: { data: Purchase }) => {
-    if (event.data.paymentStatus === PaymentStatus.CONVERTED) {
-      selectedPurchases.value = selectedPurchases.value.filter(p => p.id !== event.data.id);
-    }
-  };
-
-  /** Wyszarzenie wiersza zakupu wchłoniętego przez kredyt — rozliczenie idzie teraz przez raty kredytu. */
-  const rowClass = (data: Purchase) => (data.paymentStatus === PaymentStatus.CONVERTED ? 'opacity-50 grayscale' : '');
-
-  //--------------------------------------ZAMIANA ZAZNACZONYCH ZAKUPÓW NA KREDYT
-  const goToConvertSelectedToLoan = () => {
-    if (selectedPurchases.value.length === 0) return;
-    router.push({
-      name: 'LoanFromPurchases',
-      params: { purchaseIds: selectedPurchases.value.map(p => p.id).join(',') },
-    });
-  };
-
-  // Obsługa wyszukiwania globalnego z debounce
-  let searchTimeout: NodeJS.Timeout | null = null;
-
-  watch(
-    () => filters.value.global.value,
-    newValue => {
-      if (searchTimeout) {
-        clearTimeout(searchTimeout);
-      }
-
-      // Search when value has more than 3 letters or is empty
-      if (!newValue || newValue.length >= 3) {
-        searchTimeout = setTimeout(() => {
-          console.log('Global search:', newValue);
-          currentPage.value = 0;
-        }, 500); // 500ms debounce
-      }
-    }
+  const activeFilters = computed(
+    () =>
+      Number(status.value !== 'ALL') +
+      Number(cardId.value != null) +
+      Number(firmId.value != null) +
+      Number(date.value != null) +
+      Number(!!debouncedSearch.value)
   );
-</script>
-<template>
-  <ConfirmationDialog
-    v-model:visible="showStatusChangeConfirmationDialog"
-    :msg="changeStatusConfirmationMessage"
-    @save="submitChangeStatus"
-    @cancel="showStatusChangeConfirmationDialog = false"
-  />
+  function clearFilters() {
+    status.value = 'ALL';
+    search.value = '';
+    debouncedSearch.value = '';
+    cardId.value = null;
+    firmId.value = null;
+    date.value = null;
+  }
+  const datePopover = ref<InstanceType<typeof Popover> | null>(null);
+  const showFilterSheet = ref(false);
 
-  <ConfirmationDialog
-    v-model:visible="showDeleteConfirmationDialog"
-    :msg="deleteConfirmationMessage"
-    label="Usuń"
-    @save="submitDelete"
-    @cancel="showDeleteConfirmationDialog = false"
-  />
+  // ===== Dane =====
+  const params = computed<Omit<PurchasePageParams, 'page'>>(() => {
+    const p: Omit<PurchasePageParams, 'page'> = { size: PAGE_SIZE, sort: 'purchaseDate', direction: 'DESC' };
+    if (debouncedSearch.value) p.globalFilter = debouncedSearch.value;
+    if (!allPeople.value && person.personId.value != null) p.userId = person.personId.value;
+    if (firmId.value != null) p.idFirm = firmId.value;
+    if (cardId.value != null) p.idCard = cardId.value;
+    if (date.value) {
+      const d = date.value;
+      p.purchaseDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      p.dateComparisonType = dateMode.value;
+    }
+    if (status.value !== 'ALL') p.status = status.value;
+    return p;
+  });
+  const purchasesQuery = usePurchasesInfiniteQuery(params);
+  const purchases = computed(() => purchasesQuery.data.value?.pages.flatMap(page => page.content) ?? []);
+  const totalElements = computed(() => purchasesQuery.data.value?.pages[0]?.totalElements ?? 0);
+  const loading = computed(() => purchasesQuery.isPending.value);
+  const hiddenCount = computed(() => Math.max(0, totalElements.value - purchases.value.length));
+
+  /** Grupy po miesiącu zakupu (dane już posortowane malejąco wg daty zakupu). */
+  const months = computed(() => {
+    const groups: { key: string; label: string; purchases: Purchase[] }[] = [];
+    for (const purchase of purchases.value) {
+      const d = purchase.purchaseDate;
+      const key = d ? `${d.getFullYear()}-${d.getMonth()}` : 'none';
+      let group = groups[groups.length - 1];
+      if (!group || group.key !== key) {
+        group = {
+          key,
+          label: d ? `${TranslationService.translateMonth(d.getMonth() + 1)} ${d.getFullYear()}` : 'Bez daty',
+          purchases: [],
+        };
+        groups.push(group);
+      }
+      group.purchases.push(purchase);
+    }
+    return groups;
+  });
+
+  // ===== Zaznaczenie i akcje =====
+  const selectedIds = ref<number[]>([]);
+  watch(params, () => (selectedIds.value = []), { deep: true });
+  const selected = computed(() => purchases.value.filter(p => selectedIds.value.includes(p.id)));
+  const isSelected = (p: Purchase) => selectedIds.value.includes(p.id);
+  function toggle(p: Purchase) {
+    if (!isPurchaseOpen(p)) return;
+    selectedIds.value = isSelected(p) ? selectedIds.value.filter(id => id !== p.id) : [...selectedIds.value, p.id];
+  }
+  const clearSelection = () => (selectedIds.value = []);
+  const actions = ref<InstanceType<typeof PurchaseActions> | null>(null);
+  const rowMenu = ref<InstanceType<typeof PurchaseRowMenu> | null>(null);
+  function convertToLoan() {
+    if (selected.value.length === 0) return;
+    void router.push({ name: 'LoanFromPurchases', params: { purchaseIds: selected.value.map(p => p.id).join(',') } });
+  }
+
+  // ===== Wygląd =====
+  const shortDate = (d: Date | null) => (d ? d.toLocaleDateString('pl-PL', { day: 'numeric', month: 'short' }) : '—');
+  function statusChip(p: Purchase): { label: string; cls: string } {
+    if (p.paymentStatus === PaymentStatus.CONVERTED)
+      return { label: 'W kredycie', cls: 'bg-blue-100 text-blue-800 dark:bg-blue-400/15 dark:text-blue-200' };
+    if (p.paymentStatus === PaymentStatus.PAID)
+      return { label: 'Spłacony', cls: 'bg-green-100 text-green-800 dark:bg-green-400/10 dark:text-green-300' };
+    if (p.paymentStatus === PaymentStatus.OVER_DUE || UtilsService.daysPastDeadline(p.paymentDeadline) != null)
+      return { label: 'Po terminie', cls: 'bg-red-600 text-white' };
+    return {
+      label: 'Do spłaty',
+      cls: 'bg-surface-100 text-surface-700 ring-1 ring-inset ring-surface-300 dark:bg-surface-800 dark:text-surface-200 dark:ring-surface-600',
+    };
+  }
+  const pillClass = (active: boolean) =>
+    active
+      ? 'border-primary bg-primary/10 font-semibold text-primary'
+      : 'border-surface-300 text-surface-700 hover:border-surface-400 dark:border-surface-600 dark:text-surface-300 dark:hover:border-surface-500';
+  const rowGrid =
+    'md:grid md:grid-cols-[18px_4.5rem_minmax(0,1fr)_9rem_6.5rem_8rem_7.5rem_2.25rem] md:items-center md:gap-3';
+</script>
+
+<template>
+  <PurchaseActions ref="actions" @done="clearSelection" />
+  <PurchaseRowMenu ref="rowMenu" @toggle="p => actions?.toggleStatus(p)" @remove="p => actions?.remove(p)" />
 
   <MainPageShell>
     <template #top>
       <TheMenuFinance />
     </template>
 
-    <Panel class="my-3 mx-2">
-      <DataTable
-        ref="dataTableRef"
-        v-model:expanded-rows="expandedRows"
-        v-model:filters="filters"
-        :value="purchases"
-        v-model:selection="selectedPurchases"
-        selectionMode="multiple"
-        metaKeySelection
-        removable-sort
-        paginator
-        lazy
-        :sort-mode="'single'"
-        :rows="rowsPerPage"
-        :total-records="totalPurchases"
-        :rows-per-page-options="[5, 10, 20, 50]"
-        table-style="min-width: 50rem"
-        filter-display="menu"
-        :global-filter-fields="['name', 'firm.name', 'purchaseDate']"
-        :row-class="rowClass"
-        row-hover
-        size="small"
-        @page="handlePageChange"
-        @sort="handleSort"
-        @filter="handleFilter"
-        @row-select="onRowSelect"
-        paginatorTemplate="FirstPageLink PrevPageLink CurrentPageReport NextPageLink LastPageLink RowsPerPageDropdown"
-        current-page-report-template="Od {first} do {last} (Wszystkich zakupów: {totalRecords})"
+    <div class="mx-auto flex w-full max-w-7xl flex-col gap-4 px-4 pb-28 pt-5 md:px-6 md:py-6 md:pb-28">
+      <PurchasesHeader active="all">
+        <FinancePersonPills
+          v-if="person.showPills.value"
+          class="order-last w-full md:order-none md:w-auto"
+          :options="personOptions"
+          :selected="selectedPerson"
+          @select="selectPerson"
+        />
+        <router-link
+          v-slot="{ navigate }"
+          :to="{ name: 'Purchase', params: { isEdit: 'false', purchaseId: 0 } }"
+          custom
+        >
+          <Button label="Nowy zakup" icon="pi pi-plus" class="hidden md:inline-flex" @click="navigate" />
+        </router-link>
+      </PurchasesHeader>
+
+      <!-- Filtry: komputer -->
+      <div
+        v-if="isMd"
+        class="flex flex-wrap items-center gap-2 rounded-2xl border border-surface-200 bg-surface-0 p-2.5 dark:border-surface-700 dark:bg-surface-900"
       >
-        <template #header>
-          <div class="flex flex-col gap-3">
-            <div class="flex flex-wrap items-center justify-between gap-4">
-              <div class="flex flex-wrap items-center gap-2">
-                <OfficeIconButton
-                  class="text-amber-500"
-                  title="Dodaj nowy zakup."
-                  icon="pi pi-plus"
-                  @click="goToNewPurchase"
-                />
-                <BankCsvImportControl
-                  @purchases-saved="
-                    async () => {
-                      await purchasesQuery.refetch();
-                      await purchasesSumToPayQuery.refetch();
-                    }
-                  "
-                />
-                <OfficeIconButton
-                  title="Zamień zaznaczone zakupy na kredyt"
-                  class="text-blue-500"
-                  icon="pi pi-sync"
-                  :btn-disabled="selectedPurchases.length === 0"
-                  @click="goToConvertSelectedToLoan"
-                />
-                <div
-                  class="h-9 w-px shrink-0 bg-surface-300 dark:bg-surface-600"
-                  role="presentation"
-                  aria-hidden="true"
-                />
-                <div class="flex flex-wrap items-center gap-2">
-                  <OfficeIconButton
-                    title="Wyświetl niespłacone"
-                    :icon="loadingPurchases ? 'pi pi-spin pi-spinner' : 'pi pi-times-circle'"
-                    class="text-red-500"
-                    :active="filter === 'TO_PAY'"
-                    @click="setFilter('TO_PAY')"
-                  />
-                  <OfficeIconButton
-                    title="Wyświetl spłacone"
-                    :icon="loadingPurchases ? 'pi pi-spin pi-spinner' : 'pi pi-check-circle'"
-                    class="text-green-500"
-                    :active="filter === 'PAID'"
-                    @click="setFilter('PAID')"
-                  />
-                  <OfficeIconButton
-                    title="Wyświetl wszystkie"
-                    :icon="loadingPurchases ? 'pi pi-spin pi-spinner' : 'pi pi-list'"
-                    class="text-orange-500"
-                    :active="filter === 'ALL'"
-                    @click="setFilter('ALL')"
-                  />
-                  <div
-                    class="h-9 w-px shrink-0 bg-surface-300 dark:bg-surface-600"
-                    role="presentation"
-                    aria-hidden="true"
-                  />
-                  <OfficeIconButton
-                    title="Odśwież listę zakupów"
-                    class="text-orange-500"
-                    :icon="loadingPurchases ? 'pi pi-spin pi-spinner' : 'pi pi-refresh'"
-                    @click="purchasesQuery.refetch()"
-                  />
-                </div>
-              </div>
-              <div class="flex justify-end flex-wrap gap-4">
-                <div v-if="loadingPurchases" class="flex items-center">
-                  <ProgressSpinner class="shrink-0" style="width: 35px; height: 35px" stroke-width="5" />
-                </div>
-                <IconField icon-position="left">
-                  <InputIcon>
-                    <i class="pi pi-search" />
-                  </InputIcon>
-                  <InputText class="max-w-32!" v-model="filters['global'].value" placeholder="wyszukaj..." />
-                </IconField>
-                <Button
-                  type="button"
-                  icon="pi pi-filter-slash"
-                  outlined
-                  size="small"
-                  title="Wyczyść filtry"
-                  @click="clearFilter()"
-                />
-              </div>
+        <IconField class="min-w-64 flex-1">
+          <InputIcon class="pi pi-search" />
+          <InputText v-model="search" placeholder="Szukaj: nazwa, firma… (min. 3 znaki)" class="w-full" />
+        </IconField>
+        <div role="group" aria-label="Status" class="flex gap-1.5">
+          <button
+            v-for="f in STATUS_FILTERS"
+            :key="f.value"
+            type="button"
+            class="inline-flex min-h-9 items-center rounded-full border px-3.5 text-sm transition-colors"
+            :class="pillClass(status === f.value)"
+            :aria-pressed="status === f.value"
+            @click="status = f.value"
+          >
+            {{ f.label }}
+          </button>
+        </div>
+        <Select
+          v-model="cardId"
+          :options="cardOptions"
+          option-label="name"
+          option-value="id"
+          placeholder="Karta"
+          show-clear
+          class="w-44"
+        />
+        <Select
+          v-model="firmId"
+          :options="firmOptions"
+          option-label="name"
+          option-value="id"
+          placeholder="Firma"
+          filter
+          show-clear
+          class="w-48"
+        />
+        <Button
+          :label="dateLabel"
+          icon="pi pi-calendar"
+          :outlined="!date"
+          severity="secondary"
+          aria-haspopup="true"
+          @click="datePopover?.toggle($event)"
+        />
+        <Button v-if="activeFilters > 0" label="Wyczyść" text size="small" @click="clearFilters" />
+      </div>
+
+      <!-- Filtry: telefon -->
+      <div v-else class="flex gap-2">
+        <IconField class="flex-1">
+          <InputIcon class="pi pi-search" />
+          <InputText v-model="search" placeholder="Szukaj zakupu" class="h-11 w-full" />
+        </IconField>
+        <Button
+          :label="activeFilters > 0 ? `Filtry · ${activeFilters}` : 'Filtry'"
+          icon="pi pi-sliders-h"
+          :outlined="activeFilters === 0"
+          class="h-11"
+          @click="showFilterSheet = true"
+        />
+      </div>
+
+      <Popover ref="datePopover">
+        <div class="flex w-72 flex-col gap-3">
+          <SelectButton
+            v-model="dateMode"
+            :options="DATE_MODES"
+            option-label="label"
+            option-value="value"
+            :allow-empty="false"
+          />
+          <DatePicker v-model="date" inline date-format="yy-mm-dd" />
+          <Button v-if="date" label="Usuń datę" text size="small" @click="date = null" />
+        </div>
+      </Popover>
+
+      <Drawer
+        v-model:visible="showFilterSheet"
+        position="bottom"
+        header="Filtry"
+        :pt="{ root: { class: 'h-auto! max-h-[85dvh] rounded-t-2xl' } }"
+      >
+        <div class="flex flex-col gap-4 pb-[env(safe-area-inset-bottom)]">
+          <div class="flex flex-col gap-1.5">
+            <span class="text-sm font-semibold text-surface-700 dark:text-surface-300">Status</span>
+            <div class="grid grid-cols-3 gap-1.5">
+              <button
+                v-for="f in STATUS_FILTERS"
+                :key="f.value"
+                type="button"
+                class="min-h-11 rounded-full border px-2 text-sm"
+                :class="pillClass(status === f.value)"
+                :aria-pressed="status === f.value"
+                @click="status = f.value"
+              >
+                {{ f.label }}
+              </button>
             </div>
-            <div
-              class="flex flex-col gap-1 border-t border-surface-200 pt-3 text-sm dark:border-surface-700 md:flex-row md:flex-wrap md:items-baseline md:justify-end md:gap-x-6 md:gap-y-1"
+          </div>
+          <Select
+            v-model="cardId"
+            :options="cardOptions"
+            option-label="name"
+            option-value="id"
+            placeholder="Karta"
+            show-clear
+          />
+          <Select
+            v-model="firmId"
+            :options="firmOptions"
+            option-label="name"
+            option-value="id"
+            placeholder="Firma"
+            filter
+            show-clear
+          />
+          <div class="flex flex-col gap-1.5">
+            <span class="text-sm font-semibold text-surface-700 dark:text-surface-300">Data zakupu</span>
+            <SelectButton
+              v-model="dateMode"
+              :options="DATE_MODES"
+              option-label="label"
+              option-value="value"
+              :allow-empty="false"
+            />
+            <DatePicker v-model="date" date-format="yy-mm-dd" show-clear placeholder="Wybierz datę" touch-u-i />
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <Button label="Wyczyść" outlined @click="clearFilters" />
+            <Button label="Pokaż wyniki" @click="showFilterSheet = false" />
+          </div>
+        </div>
+      </Drawer>
+
+      <!-- Podsumowanie -->
+      <p v-if="!loading" class="m-0 text-sm text-surface-600 dark:text-surface-400">
+        <b class="text-surface-900 dark:text-surface-0">{{ purchasesLabel(totalElements) }}</b>
+        <template v-if="purchases.length > 0">
+          · suma {{ hiddenCount > 0 ? 'wczytanych' : '' }}
+          <b class="tabular-nums text-surface-900 dark:text-surface-0">{{
+            UtilsService.formatCurrency(sumPurchases(purchases))
+          }}</b>
+        </template>
+      </p>
+
+      <!-- Lista -->
+      <div v-if="loading" class="flex flex-col gap-2">
+        <Skeleton v-for="n in 8" :key="n" height="3.25rem" />
+      </div>
+      <p
+        v-else-if="purchases.length === 0"
+        class="m-0 rounded-xl border border-dashed border-surface-300 p-8 text-center text-sm text-surface-600 dark:border-surface-600 dark:text-surface-400"
+      >
+        Brak zakupów dla wybranych filtrów.
+      </p>
+      <div
+        v-else
+        class="flex flex-col gap-4 md:gap-0 md:overflow-hidden md:rounded-2xl md:border md:border-surface-200 md:bg-surface-0 md:dark:border-surface-700 md:dark:bg-surface-900"
+      >
+        <div
+          :class="rowGrid"
+          class="hidden border-b border-surface-200 px-4 py-2.5 text-xs font-semibold text-surface-600 md:grid dark:border-surface-700 dark:text-surface-400"
+        >
+          <span />
+          <span>Data</span>
+          <span>Zakup</span>
+          <span>Karta</span>
+          <span>Termin</span>
+          <span class="text-right">Kwota</span>
+          <span>Status</span>
+          <span />
+        </div>
+
+        <section v-for="month in months" :key="month.key" class="flex flex-col gap-1.5 md:gap-0">
+          <div
+            class="flex items-baseline justify-between px-1 text-sm md:border-b md:border-surface-100 md:bg-surface-50 md:px-4 md:py-2 md:dark:border-surface-800 md:dark:bg-surface-800/50"
+          >
+            <span class="font-bold text-surface-900 dark:text-surface-0">{{ month.label }}</span>
+            <span class="text-surface-600 dark:text-surface-400">
+              {{ purchasesLabel(month.purchases.length) }} ·
+              <span class="tabular-nums">{{ UtilsService.formatCurrency(sumPurchases(month.purchases)) }}</span>
+            </span>
+          </div>
+          <ul
+            class="m-0 list-none overflow-hidden rounded-xl border border-surface-200 bg-surface-0 p-0 md:rounded-none md:border-0 md:bg-transparent dark:border-surface-700 dark:bg-surface-900 md:dark:bg-transparent"
+          >
+            <li
+              v-for="purchase in month.purchases"
+              :key="purchase.id"
+              :class="[
+                rowGrid,
+                isSelected(purchase) ? 'bg-primary/5 dark:bg-primary/10' : '',
+                purchase.paymentStatus === PaymentStatus.CONVERTED ? 'opacity-70' : '',
+              ]"
+              class="flex items-center gap-3 border-t border-surface-100 px-3.5 py-2.5 first:border-t-0 md:px-4 dark:border-surface-800"
             >
-              <p>
-                <span>Przefiltrowane:</span>
-                <span class="ml-2 font-medium tabular-nums">{{
-                  UtilsService.formatCurrency(filteredPurchaseAmount)
-                }}</span>
-              </p>
-              <p>
-                <span>Wybrane:</span>
-                <span class="ml-2 font-medium tabular-nums">{{
-                  UtilsService.formatCurrency(selectedPurchaseAmount)
-                }}</span>
-              </p>
-              <p>
-                <span>DO SPŁATY RAZEM:</span>
-                <span class="ml-2 font-medium tabular-nums">{{ UtilsService.formatCurrency(purchasesSumToPay) }}</span>
-              </p>
-            </div>
-          </div>
-        </template>
-
-        <template #empty>
-          <h4 class="text-red-500" v-if="!loadingPurchases">Nie znaleziono zakupów...</h4>
-        </template>
-
-        <Column expander style="width: 5rem" />
-
-        <!--  USER  -->
-        <Column
-          v-if="canSeeAllUsers"
-          field="idUser"
-          header="Użytkownik"
-          :sortable="true"
-          filter-field="idUser"
-          :show-filter-match-modes="false"
-          style="max-width: 150px"
-        >
-          <template #body="{ data }">
-            {{ getUserFullName(data.idUser) }}
-          </template>
-          <template #filter="{ filterModel }">
-            <Select v-model="filterModel.value" :options="userFilter" placeholder="Wybierz..." class="p-column-filter">
-              <template #value="slotProps">
-                <span v-if="slotProps.value">{{ slotProps.value.firstName }} {{ slotProps.value.lastName }}</span>
-                <span v-else>{{ slotProps.placeholder }}</span>
-              </template>
-              <template #option="slotProps">
-                {{ slotProps.option.firstName }} {{ slotProps.option.lastName }}
-              </template>
-            </Select>
-          </template>
-        </Column>
-
-        <!--  NAME  -->
-        <Column field="name" header="Nazwa" sortable>
-          <template #body="{ data }">
-            <span>{{ data.name }}</span>
-            <Tag
-              v-if="installmentPurchaseTag(data)"
-              :value="installmentPurchaseTag(data)?.label"
-              icon="pi pi-credit-card"
-              severity="info"
-              class="ml-2"
-              :title="installmentPurchaseTag(data)?.title"
-            />
-          </template>
-          <template #filter="{ filterModel }">
-            <InputText v-model="filterModel.value" type="text" placeholder="Wpisz tutaj..." />
-          </template>
-        </Column>
-
-        <!--  FIRM-->
-        <Column
-          field="idFirm"
-          header="Nazwa firmy"
-          :sortable="true"
-          filter-field="idFirm"
-          :show-filter-match-modes="false"
-        >
-          <template #body="{ data }">
-            {{ getFirmName(data.idFirm) }}
-          </template>
-          <template #filter="{ filterModel }">
-            <Select
-              v-model="filterModel.value"
-              :options="firmFilter"
-              option-label="name"
-              option-value="id"
-              placeholder="Wybierz..."
-              class="p-column-filter"
-            />
-          </template>
-        </Column>
-
-        <!--  CARD-->
-        <Column field="idCard" header="Karta" :sortable="true" filter-field="idCard" :show-filter-match-modes="false">
-          <template #body="{ data }">
-            {{ getCardName(data.idCard) }}
-          </template>
-          <template #filter="{ filterModel }">
-            <Select
-              v-model="filterModel.value"
-              :options="cardFilter"
-              option-label="name"
-              option-value="id"
-              placeholder="Wybierz..."
-              class="p-column-filter"
-            />
-          </template>
-        </Column>
-
-        <!--DATA ZAKUPU-->
-        <Column
-          field="purchaseDate"
-          header="Data zakupu"
-          :sortable="true"
-          data-type="date"
-          filter-field="purchaseDate"
-          :show-filter-match-modes="true"
-        >
-          <template #body="{ data }">
-            {{ UtilsService.formatDateToString(data.purchaseDate) }}
-          </template>
-          <template #filter="{ filterModel }">
-            <DatePicker v-model="filterModel.value" date-format="yy-mm-dd" placeholder="yyyy-dd-mm" />
-          </template>
-        </Column>
-
-        <!--TERMIN PŁATNOŚCI-->
-        <Column field="paymentDeadline" header="Termin płatności" :sortable="true" data-type="date">
-          <template #body="{ data }">
-            {{ UtilsService.formatDateToString(data.paymentDeadline) }}
-          </template>
-        </Column>
-
-        <!--AMOUNT-->
-        <Column field="amount" header="Kwota" style="min-width: 120px">
-          <template #body="slotProps">
-            {{ UtilsService.formatCurrency(slotProps.data[slotProps.field as string]) }}
-          </template>
-        </Column>
-
-        <Column field="paymentStatus" header="Status" style="width: 100px">
-          <template #body="{ data, field }">
-            <StatusButton
-              :title="data[field as string] === 'CONVERTED' ? 'Przejdź do powiązanego kredytu' : 'Zmień status zakupu'"
-              :btn-type="data[field as string]"
-              :color-icon="
-                data[field as string] === 'PAID'
-                  ? '#2da687'
-                  : data[field as string] === 'CONVERTED'
-                    ? '#6b7280'
-                    : '#dc3545'
-              "
-              @click="onStatusButtonClick(data)"
-            />
-          </template>
-        </Column>
-        <!--                EDIT, DELETE-->
-        <Column header="Akcja" :exportable="false" style="width: 8rem">
-          <template #body="slotProps">
-            <div class="flex flex-row gap-1 justify-start">
-              <OfficeIconButton
-                title="Edytuj zakup"
-                icon="pi pi-file-edit"
-                @click="editItem(slotProps.data)"
-                class="text-orange-500"
+              <input
+                type="checkbox"
+                class="h-[18px] w-[18px] shrink-0 cursor-pointer accent-primary disabled:cursor-not-allowed disabled:opacity-40"
+                :checked="isSelected(purchase)"
+                :disabled="!isPurchaseOpen(purchase)"
+                :aria-label="`Zaznacz: ${purchase.name}`"
+                @change="toggle(purchase)"
               />
-              <OfficeIconButton
-                class="text-red-500"
-                :title="
-                  slotProps.data.paymentStatus === 'CONVERTED'
-                    ? 'Nie można usunąć zakupu powiązanego z kredytem — usuń kredyt, aby go odłączyć'
-                    : (installmentPurchaseTag(slotProps.data)?.deleteBlockedTitle ?? 'Usuń zakup')
-                "
-                icon="pi pi-trash"
-                severity="danger"
-                :btn-disabled="slotProps.data.paymentStatus === 'CONVERTED' || !!installmentPurchaseTag(slotProps.data)"
-                @click="confirmDeletePurchase(slotProps.data)"
+              <span class="hidden text-sm text-surface-700 md:block dark:text-surface-300">
+                {{ shortDate(purchase.purchaseDate) }}
+              </span>
+              <span class="flex min-w-0 flex-1 flex-col">
+                <span class="flex min-w-0 items-center gap-1.5">
+                  <span class="truncate text-sm font-semibold text-surface-900 dark:text-surface-0">
+                    {{ firmName(purchase) }}
+                  </span>
+                  <Tag
+                    v-if="installmentPurchaseTag(purchase)"
+                    :value="installmentPurchaseTag(purchase)!.label"
+                    :title="installmentPurchaseTag(purchase)!.title"
+                    severity="info"
+                    class="hidden shrink-0 md:inline-flex"
+                  />
+                </span>
+                <span class="truncate text-xs text-surface-600 dark:text-surface-400">
+                  {{ purchase.name }}
+                  <span class="md:hidden">
+                    · {{ shortDate(purchase.purchaseDate) }} · {{ cardName(purchase.idCard) }}
+                  </span>
+                </span>
+              </span>
+              <span class="hidden truncate text-sm text-surface-700 md:block dark:text-surface-300">
+                {{ cardName(purchase.idCard) }}
+              </span>
+              <span class="hidden text-sm text-surface-700 md:block dark:text-surface-300">
+                {{ shortDate(purchase.paymentDeadline) }}
+              </span>
+              <span class="flex shrink-0 flex-col items-end gap-1 md:contents">
+                <span class="text-sm font-bold tabular-nums text-surface-900 md:text-right dark:text-surface-0">
+                  {{ UtilsService.formatCurrency(purchase.amount) }}
+                </span>
+                <span>
+                  <router-link
+                    v-if="purchase.paymentStatus === PaymentStatus.CONVERTED && purchase.idLoan"
+                    :to="{ name: 'PaymentLoan', params: { id: purchase.idLoan } }"
+                    class="rounded-full px-2 py-0.5 text-xs font-semibold hover:underline"
+                    :class="statusChip(purchase).cls"
+                  >
+                    W kredycie →
+                  </router-link>
+                  <span v-else class="rounded-full px-2 py-0.5 text-xs font-semibold" :class="statusChip(purchase).cls">
+                    {{ statusChip(purchase).label }}
+                  </span>
+                </span>
+              </span>
+              <Button
+                icon="pi pi-ellipsis-v"
+                text
+                rounded
+                severity="secondary"
+                size="small"
+                aria-haspopup="true"
+                :aria-label="`Więcej: ${purchase.name}`"
+                @click="rowMenu?.open($event, purchase)"
               />
-            </div>
-          </template>
-        </Column>
+            </li>
+          </ul>
+        </section>
 
-        <template #expansion="slotProps">
-          <div class="p-3 justify-center">
-            <p class="mb-3 text-center text-xl font-bold">Szczególy zakupu {{ slotProps.data.name }}</p>
-            <hr />
-            <div class="flex flex-col md:flex-row gap-4">
-              <div class="basis-1/2">
-                <Fieldset legend="Ogólne informacje" class="">
-                  <p v-if="canSeeAllUsers" class="mb-1 mt-3 text-left">
-                    <small>Użytkownik:</small> {{ getUserFullName(slotProps.data.idUser) }}
-                  </p>
-                  <p class="mb-1 text-left"><small>Nazwa zakupu:</small> {{ slotProps.data.name }}</p>
-                  <p class="text-left mb-1"><small>Nazwa firmy:</small> {{ getFirmName(slotProps.data.idFirm) }}</p>
-                  <p class="mb-1 text-left"><small>Karta:</small> {{ getCardName(slotProps.data.idCard) }}</p>
-                  <p class="mb-1 text-left">
-                    <small>Data zakupu:</small>
-                    {{ UtilsService.formatDateToString(slotProps.data.purchaseDate) }}
-                  </p>
-                  <p class="mb-1 text-left">
-                    <small>Termin płatności:</small>
-                    {{ UtilsService.formatDateToString(slotProps.data.paymentDeadline) }}
-                  </p>
-                  <p class="mb-5 text-left">
-                    <small>Data płatności:</small>
-                    {{ UtilsService.formatDateToString(slotProps.data.paymentDate) }}
-                  </p>
+        <div v-if="hiddenCount > 0" class="flex justify-center py-3">
+          <Button
+            :label="`Pokaż więcej (jeszcze ${hiddenCount})`"
+            icon="pi pi-chevron-down"
+            text
+            :loading="purchasesQuery.isFetchingNextPage.value"
+            @click="purchasesQuery.fetchNextPage()"
+          />
+        </div>
+      </div>
+    </div>
 
-                  <p class="mb-1 text-left">
-                    <small>Kwota zakupu:</small>
-                    {{ UtilsService.formatCurrency(slotProps.data.amount) }}
-                  </p>
-                </Fieldset>
-                <Fieldset legend="Dodatkowe informacje">
-                  <Textarea id="description" v-model="slotProps.data.otherInfo" fluid rows="5" cols="30" readonly />
-                </Fieldset>
-              </div>
-            </div>
-          </div>
-        </template>
-      </DataTable>
-    </Panel>
+    <PurchaseSelectionBar
+      :count="selected.length"
+      :amount="sumPurchases(selected)"
+      @clear="clearSelection"
+      @convert="convertToLoan"
+      @mark-paid="actions?.markPaid(selected)"
+    />
   </MainPageShell>
 </template>
-
-<style scoped>
-  .p-datatable .p-datatable-tbody > tr > td {
-    text-align: center !important;
-  }
-  :deep(.p-panel-header) {
-    padding: 0.25rem !important;
-  }
-</style>

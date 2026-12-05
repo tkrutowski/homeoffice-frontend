@@ -1,4 +1,4 @@
-/** Klasy wizualne kart transakcji — 1:1 struktura jak PurchaseCurrentItem/Group, tonacja primary zamiast emerald. */
+/** Klasy wizualne kart transakcji (tonacja primary). */
 
 export const transactionItemCardClasses =
   'border-orange-400 bg-linear-to-br from-orange-50 via-white to-orange-100 text-orange-950 ' +
