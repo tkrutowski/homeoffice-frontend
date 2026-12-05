@@ -251,23 +251,27 @@ const routes = [
     path: '/home',
     name: 'FinanceHome',
     component: FinanceHomeView,
+    meta: { mobileModuleBar: true },
   },
   // LOAN
   {
     path: '/finance/loan/all',
     name: 'Loans',
     component: LoansView,
+    meta: { mobileModuleBar: true },
   },
   {
     path: '/finance/loan/:isEdit/:loanId',
     name: 'Loan',
     component: LoanView,
+    meta: { mobileModuleBar: true },
     props: true,
   },
   {
     path: '/finance/loan/from-purchases/:purchaseIds',
     name: 'LoanFromPurchases',
     component: LoanView,
+    meta: { mobileModuleBar: true },
     props: true,
   },
   // LOAN PROPOSAL
@@ -275,17 +279,20 @@ const routes = [
     path: '/finance/loan-proposal/all',
     name: 'LoanProposals',
     component: LoanProposalsView,
+    meta: { mobileModuleBar: true },
   },
   {
     path: '/finance/loan-proposal/review/:proposalId',
     name: 'LoanProposalReview',
     component: LoanView,
+    meta: { mobileModuleBar: true },
     props: true,
   },
   {
     path: '/finance/loan-proposal/review-purchase/:proposalId',
     name: 'PurchaseProposalReview',
     component: PurchaseView,
+    meta: { mobileModuleBar: true },
     props: true,
   },
   // FEE
@@ -293,11 +300,13 @@ const routes = [
     path: '/finance/fee/all',
     name: 'Fees',
     component: FeesView,
+    meta: { mobileModuleBar: true },
   },
   {
     path: '/finances/fee/:isEdit/:feeId',
     name: 'Fee',
     component: FeeView,
+    meta: { mobileModuleBar: true },
     props: true,
   },
   // BANK
@@ -305,11 +314,13 @@ const routes = [
     path: '/finance/bank/all',
     name: 'Banks',
     component: BanksView,
+    meta: { mobileModuleBar: true },
   },
   {
     path: '/finances/bank/:isEdit/:bankId',
     name: 'Bank',
     component: BankView,
+    meta: { mobileModuleBar: true },
     props: true,
   },
   //--------------------------------------------------------PAYMENT
@@ -317,18 +328,21 @@ const routes = [
     path: '/finance/payment',
     name: 'Payments',
     component: PaymentsView,
+    meta: { mobileModuleBar: true },
     props: true,
   },
   {
     path: '/finance/payment/fee/:id',
     name: 'PaymentFee',
     component: PaymentFeeView,
+    meta: { mobileModuleBar: true },
     props: true,
   },
   {
     path: '/finance/payment/loan/:id',
     name: 'PaymentLoan',
     component: PaymentLoanView,
+    meta: { mobileModuleBar: true },
     props: true,
   },
   //---------------------------------------------------------------PURCHASE
@@ -336,30 +350,35 @@ const routes = [
     path: '/finance/purchase/all',
     name: 'Purchases',
     component: PurchasesView,
+    meta: { mobileModuleBar: true },
     props: true,
   },
   {
     path: '/finance/purchase/current',
     name: 'PurchasesCurrent',
     component: PurchasesCurrentView,
+    meta: { mobileModuleBar: true },
     props: true,
   },
   {
     path: '/finance/purchase/transactions',
     name: 'Transactions',
     component: TransactionsView,
+    meta: { mobileModuleBar: true },
     props: true,
   },
   {
     path: '/finance/purchase/transactions/dashboard',
     name: 'TransactionsDashboard',
     component: TransactionsDashboardView,
+    meta: { mobileModuleBar: true },
     props: true,
   },
   {
     path: '/finances/purchase/:isEdit/:purchaseId',
     name: 'Purchase',
     component: PurchaseView,
+    meta: { mobileModuleBar: true },
     props: true,
   },
   //-------------------------------------------------CARDS
@@ -367,12 +386,14 @@ const routes = [
     path: '/finance/cards',
     name: 'Cards',
     component: CardsView,
+    meta: { mobileModuleBar: true },
     props: true,
   },
   {
     path: '/finance/card/:isEdit/:cardId',
     name: 'Card',
     component: CardView,
+    meta: { mobileModuleBar: true },
     props: true,
   },
   //----------------------------------------------DEVICE--------------------------------------------
@@ -408,11 +429,13 @@ const routes = [
     path: '/finance/firm/all',
     name: 'Firms',
     component: FirmsView,
+    meta: { mobileModuleBar: true },
   },
   {
     path: '/finances/firm/:isEdit/:firmId',
     name: 'Firm',
     component: FirmView,
+    meta: { mobileModuleBar: true },
     props: true,
   },
 ];

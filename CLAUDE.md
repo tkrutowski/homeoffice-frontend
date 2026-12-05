@@ -195,6 +195,9 @@ _shared/     TheMenuFinance, queryKeys, cloneEntities, storybook/
 ```
 - CSV import: UI store in `transactions/bankCsvImport.store.ts`; HTTP in `api/csvImportApi.ts`
 - Firms stay in Share (`useFirmsStore`) — Finance consumes them
+- **Nawigacja (jak Library)**: sekcje w `_shared/useFinanceSection.ts` (`FINANCE_SECTION_LINKS` z uprawnieniem `can`, `useFinanceSectionLinks`, `useFinanceSection` - aktywna sekcja po ścieżce; Tablica to `/home`). Od md `TheMenuFinance` = pasek sekcji + koperta propozycji z e-maila + „Dodaj” (`Menu` z `_shared/financeNewItems.ts`) + pasek ładowania (`useIsFetching(financeKeys.all)`); telefon: `FinanceMobileTopBar`, `FinanceBottomNav` (Tablica / Płatności / Zakupy / Transakcje / Więcej), `FinanceMoreSheet` (Dodaj, Kredyty, Opłaty, Karty, Banki, Firmy, propozycje, motyw, wyloguj). Wszystkie trasy Finansów (i Firm) mają `meta.mobileModuleBar`; `mobileFormPage` dopiero przy przebudowie formularzy. Karty / banki / firmy = `hasAccessFinance` (ROLE_FINANCE)
+- **Osoba**: `_shared/useFinancePerson(canViewOthers)` + `FinancePersonPills` - domyślnie zalogowany (`useMyProfileQuery`), przy komplecie uprawnień *_READ_ALL pigułki z innymi osobami
+- **Tablica** (`home/FinanceHomeView`): kafelki bieżącego miesiąca, raty miesiąca (`payments/MonthInstallmentList` - grupy Po terminie / Do zapłaty / Opłacone, w grupie rosnąco wg `paymentDay`; logika w `payments/monthPayments.ts`, używana też przez `features/home/financeMonthSummary.ts`), „Zapłać” przez `payments/PayInstallmentDialog` (`open(payment, installment)`, kopia raty - nie zmienia cache; opcja karty kredytowej), `home/CardsToPayCard` (bieżące zakupy po terminie + karcie), `home/MonthTransactionsCard` (przychody / wydatki / bilans + top 3 kategorie), `home/FinanceYearCharts` (rok: sumy do spłaty + wszystkie wykresy, `computed` z zapytań). Płatności - zasada: pozycje zawsze rosnąco wg dnia płatności
 
 **Device** — `features/device/`
 ```
