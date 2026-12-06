@@ -3,7 +3,7 @@ import { setupFinanceStorybookStores } from '@/stories/utils/financeStorybook';
 import type { Meta, StoryObj } from '@storybook/vue3-vite';
 
 const meta = {
-  title: 'Finance/TheMenuFinance',
+  title: 'Finance/Shared/TheMenuFinance',
   component: TheMenuFinance,
 } satisfies Meta<typeof TheMenuFinance>;
 

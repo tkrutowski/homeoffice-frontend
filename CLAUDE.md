@@ -296,6 +296,7 @@ _shared/     queryKeys (accountKeys)
 - Stories: `*.stories.ts` next to components (Shared UI + Library + Finance + Device + Home / Auth / Account / Admin)
 - Fixtures: `features/<domain>/_shared/storybook/fixtures.ts`
 - Helpers: `src/stories/utils/{library,finance,device,admin}Storybook.ts` — mock auth + `queryClient.setQueryData` (admin: lista użytkowników, role, uprawnienia; fixtures w `features/admin/_shared/storybook/` - także wpisy logów)
+- Finance: historie komponentów z propsami, pogrupowane `Finance/Payments|Purchases|Transactions|Shared` - fixtures `mockYearPayments(rok)` (raty całego roku względem dzisiejszej daty: opłacone, jedna po terminie, zaległa i do zapłaty w bieżącym miesiącu), `mockTransactions` (lipiec 2026, ten sam klucz `between` co w `setupFinanceStorybookStores`), `mockCategories`, `mockFirms`, `mockFlowData`; komponenty czytające kategorie / firmy / banki (`TransactionRow`, `TransactionFilterBar`, `MonthInstallmentList`, `PaymentsYearGrid`) wołają `setupFinanceStorybookStores()` w `setup`
 - Historie bez danych z API (propsy): `features/home/ModuleCard`, `features/auth/ServerStartProgress`, `features/account/password/PasswordRequirements`, `features/admin/logs/components/LogsMobileList`, `features/admin/users/UserList`
 - `.storybook/main.ts` usuwa wtyczkę PWA z konfiguracji Vite - inaczej `build-storybook` pada na limicie precache (2 MiB) dla plików Storybooka
 - Library covers in Storybook use local `sample-cover.jpg` (S3 URLs may 403)

@@ -7,7 +7,9 @@ import { PaymentStatus } from '@/features/finance/payments/types';
 import type { Purchase } from '@/features/finance/purchases/types';
 import type { BankTransaction, TransactionCategoryDto } from '@/features/finance/transactions/types';
 import { TransactionType } from '@/features/finance/transactions/types';
-import type { CategoryBreakdownItem } from '@/features/finance/transactions/dashboardTypes';
+import type { FlowBucketData } from '@/features/finance/transactions/dashboardTypes';
+import type { Installment } from '@/features/finance/payments/types';
+import type { Firm } from '@/types/Firm';
 
 export const mockBank: Bank = {
   id: 1,
@@ -162,43 +164,160 @@ export const mockCategory: TransactionCategoryDto = {
   color: '#ef4444',
 };
 
-export const mockTransaction: BankTransaction = {
-  id: 500,
-  idFirm: 5,
-  idUser: 1,
-  purchaseId: 400,
-  description: 'Płatność kartą — Biedronka',
-  transactionDate: '2026-07-20',
-  amount: '-245.50',
-  transactionType: TransactionType.CARD_PAYMENT,
-  transactionCategory: mockCategory,
-  transactionLabel: [{ id: 1, name: 'spożywcze' }],
-  boughtOnCredit: true,
-};
+// --- Płatności całego roku (Płatności, Tablica) ---
 
-export const mockCategoryBreakdown: CategoryBreakdownItem[] = [
-  {
-    categoryId: 1,
-    categoryName: 'Jedzenie',
-    count: 12,
-    total: 890.4,
-    color: '#ef4444',
-    icon: 'pi pi-shopping-cart',
-  },
-  {
-    categoryId: 2,
-    categoryName: 'Transport',
-    count: 4,
-    total: 320,
-    color: '#3b82f6',
-    icon: 'pi pi-car',
-  },
-  {
-    categoryId: null,
-    categoryName: 'Bez kategorii',
-    count: 2,
-    total: 55.2,
-    color: '#94a3b8',
-    icon: null,
-  },
+/**
+ * Płatności jednej osoby w roku `year`: raty przed `today` opłacone (jedna po terminie),
+ * w bieżącym miesiącu jedna zaległa i reszta do zapłaty, dalej do zapłaty.
+ */
+export function mockYearPayments(year: number, today: Date = new Date()): Payment[] {
+  const currentMonth = today.getFullYear() === year ? today.getMonth() : year < today.getFullYear() ? 12 : -1;
+
+  function installments(
+    kind: 'LOAN' | 'FEE',
+    idPayment: number,
+    day: number,
+    amount: number,
+    months: number[],
+    options: { lateMonth?: number; unpaidCurrent?: boolean } = {}
+  ): Installment[] {
+    return months.map((month, i) => {
+      const deadline = new Date(year, month, day);
+      const paid = month < currentMonth || (month === currentMonth && !options.unpaidCurrent && deadline < today);
+      const paidDay = month === options.lateMonth ? day + 6 : day - 1;
+      const common = {
+        installmentAmountToPay: amount,
+        installmentAmountPaid: paid ? amount : 0,
+        paymentDeadline: deadline,
+        paymentDate: paid ? new Date(year, month, paidDay) : null,
+        paymentStatus: paid ? PaymentStatus.PAID : PaymentStatus.TO_PAY,
+      };
+      return kind === 'LOAN'
+        ? { ...common, idLoanInstallment: idPayment * 100 + i, idLoan: idPayment, installmentNumber: i + 1 }
+        : { ...common, idFeeInstallment: idPayment * 100 + i, idFee: idPayment };
+    });
+  }
+
+  const allMonths = Array.from({ length: 12 }, (_, m) => m);
+  return [
+    {
+      id: 301,
+      idUser: 1,
+      name: 'Kredyt hipoteczny',
+      paymentDay: 1,
+      paymentType: 'LOAN',
+      paymentStatus: PaymentStatus.TO_PAY,
+      idIssuer: mockBank.id,
+      installments: installments('LOAN', 301, 1, 2100, allMonths, { unpaidCurrent: true }),
+    },
+    {
+      id: 302,
+      idUser: 1,
+      name: 'Samochód',
+      paymentDay: 15,
+      paymentType: 'LOAN',
+      paymentStatus: PaymentStatus.TO_PAY,
+      idIssuer: mockBank.id,
+      installments: installments('LOAN', 302, 15, 1250, allMonths, { lateMonth: 2 }),
+    },
+    {
+      id: 303,
+      idUser: 1,
+      name: 'Internet',
+      paymentDay: 3,
+      paymentType: 'FEE',
+      paymentStatus: PaymentStatus.TO_PAY,
+      idIssuer: 5,
+      installments: installments('FEE', 303, 3, 79.99, allMonths),
+    },
+    {
+      id: 304,
+      idUser: 1,
+      name: 'Ubezpieczenie domu',
+      paymentDay: 25,
+      paymentType: 'FEE',
+      paymentStatus: PaymentStatus.TO_PAY,
+      idIssuer: 5,
+      installments: installments('FEE', 304, 25, 420, [0, 3, 6, 9]),
+    },
+  ];
+}
+
+// --- Transakcje ---
+
+export const mockCategories: TransactionCategoryDto[] = [
+  mockCategory,
+  { id: 2, name: 'Transport', type: 'EXPENSE', icon: 'pi pi-car', color: '#3b82f6' },
+  { id: 3, name: 'Rachunki', type: 'EXPENSE', icon: 'pi pi-bolt', color: '#f59e0b' },
+  { id: 4, name: 'Wynagrodzenie', type: 'INCOME', icon: 'pi pi-briefcase', color: '#10b981' },
 ];
+
+export const mockTransactionLabels = [
+  { id: 1, name: 'spożywcze' },
+  { id: 2, name: 'dom' },
+];
+
+const firm = (id: number, name: string): Firm => ({
+  id,
+  name,
+  phone: '',
+  phone2: '',
+  fax: '',
+  mail: '',
+  www: '',
+  otherInfo: '',
+  address: { id, city: 'Warszawa', street: 'Testowa 1', zip: '00-001' },
+});
+
+export const mockFirms: Firm[] = [
+  firm(5, 'Orange'),
+  firm(6, 'Biedronka'),
+  firm(7, 'Orlen'),
+  firm(8, 'Pracodawca sp. z o.o.'),
+];
+
+const tx = (
+  id: number,
+  date: string,
+  amount: string,
+  idFirm: number,
+  categoryId: number | null,
+  description: string,
+  extra: Partial<BankTransaction> = {}
+): BankTransaction => ({
+  id,
+  idFirm,
+  idUser: 1,
+  purchaseId: null,
+  description,
+  transactionDate: date,
+  amount,
+  transactionType: Number(amount) > 0 ? TransactionType.TRANSFER_IN : TransactionType.CARD_PAYMENT,
+  transactionCategory: mockCategories.find(c => c.id === categoryId) ?? null,
+  transactionLabel: [],
+  boughtOnCredit: false,
+  ...extra,
+});
+
+/** Transakcje lipca 2026 - klucz `financeKeys.transactions.between('2026-07-01', '2026-07-31')`. */
+export const mockTransactions: BankTransaction[] = [
+  tx(501, '2026-07-28', '-189.40', 7, 2, 'Tankowanie'),
+  tx(502, '2026-07-20', '-245.50', 6, 1, 'Zakupy tygodniowe', {
+    purchaseId: 400,
+    boughtOnCredit: true,
+    transactionLabel: [mockTransactionLabels[0]],
+  }),
+  tx(503, '2026-07-20', '-79.99', 5, 3, 'Internet - lipiec', { transactionLabel: [mockTransactionLabels[1]] }),
+  tx(504, '2026-07-10', '8450.00', 8, 4, 'Wynagrodzenie za czerwiec'),
+  tx(505, '2026-07-04', '-62.15', 6, 1, 'Pieczywo i owoce', { transactionLabel: [mockTransactionLabels[0]] }),
+  tx(506, '2026-07-02', '-35.00', 7, null, 'Myjnia'),
+];
+
+/** Dane wykresu „Przychody i wydatki” - rok w miesiącach. */
+export const mockFlowData: FlowBucketData = (() => {
+  const labels = ['sty', 'lut', 'mar', 'kwi', 'maj', 'cze', 'lip', 'sie', 'wrz', 'paź', 'lis', 'gru'];
+  const income = [8450, 8450, 9120, 8450, 8450, 11200, 8450, 8450, 8450, 8900, 8450, 12600];
+  const expenses = [6120, 5480, 7340, 6890, 9210, 6050, 7480, 8920, 5730, 6310, 7040, 10450];
+  let running = 0;
+  return { labels, income, expenses, cumulative: labels.map((_, i) => (running += income[i] - expenses[i])) };
+})();

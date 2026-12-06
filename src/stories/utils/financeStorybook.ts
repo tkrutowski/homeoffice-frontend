@@ -5,8 +5,11 @@ import {
   mockLoan,
   mockPayment,
   mockPurchase,
-  mockTransaction,
-  mockCategory,
+  mockCategories,
+  mockFirms,
+  mockTransactionLabels,
+  mockTransactions,
+  mockYearPayments,
 } from '@/features/finance/_shared/storybook/fixtures';
 import { queryClient } from '@/config/queryClient';
 import {
@@ -18,6 +21,7 @@ import {
 import { PaymentStatus } from '@/features/finance/payments/types';
 import { useAuthorizationStore } from '@/stores/authorization';
 import { useFirmsStore } from '@/stores/firms';
+import { useUsersStore } from '@/stores/users';
 
 const defaultLoanPageParams: LoanPageParams = { page: 0, size: 20, sort: 'date', direction: 'DESC' };
 const defaultFeePageParams: FeePageParams = { page: 0, size: 20, sort: 'date', direction: 'DESC' };
@@ -50,7 +54,7 @@ export function setupFinanceStorybookStores() {
 
   queryClient.setQueryData(
     financeKeys.payments.byStatusYear(PaymentStatus.ALL, new Date().getFullYear()),
-    new Map([['1', [mockPayment]]])
+    new Map([['1', [mockPayment, ...mockYearPayments(new Date().getFullYear())]]])
   );
 
   queryClient.setQueryData(financeKeys.purchases.page(defaultPurchasePageParams), {
@@ -66,24 +70,19 @@ export function setupFinanceStorybookStores() {
   );
   queryClient.setQueryData(financeKeys.purchases.sumToPay(), mockPurchase.amount);
 
-  queryClient.setQueryData(financeKeys.transactions.categories(), [mockCategory]);
-  queryClient.setQueryData(financeKeys.transactions.labels(), [{ id: 1, name: 'Dom' }]);
-  queryClient.setQueryData(financeKeys.transactions.between('2026-07-01', '2026-07-31'), [mockTransaction]);
+  queryClient.setQueryData(financeKeys.transactions.categories(), mockCategories);
+  queryClient.setQueryData(financeKeys.transactions.labels(), mockTransactionLabels);
+  queryClient.setQueryData(financeKeys.transactions.between('2026-07-01', '2026-07-31'), mockTransactions);
+
+  const usersStore = useUsersStore();
+  usersStore.userNames = [
+    { id: 1, firstName: 'Tomek', lastName: 'Storybook' },
+    { id: 2, firstName: 'Ania', lastName: 'Storybook' },
+  ];
+  usersStore.loggedUserName = { id: 1, firstName: 'Tomek', lastName: 'Storybook', username: 'storybook' };
 
   const firmsStore = useFirmsStore();
-  firmsStore.firms = [
-    {
-      id: 5,
-      name: 'Orange',
-      phone: '',
-      phone2: '',
-      fax: '',
-      mail: '',
-      www: '',
-      otherInfo: '',
-      address: { id: 1, city: 'Warszawa', street: 'Testowa 1', zip: '00-001' },
-    },
-  ];
+  firmsStore.firms = [...mockFirms];
   firmsStore.getFirm = (id: number) => firmsStore.firms.find(f => f.id === id) ?? null;
   firmsStore.getFirmsFromDb = async () => undefined;
 }

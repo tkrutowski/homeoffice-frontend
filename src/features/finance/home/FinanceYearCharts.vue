@@ -117,7 +117,9 @@
         class="flex items-center rounded-xl border border-surface-200 bg-surface-0 p-0.5 dark:border-surface-700 dark:bg-surface-900"
       >
         <Button icon="pi pi-chevron-left" text rounded aria-label="Poprzedni rok" @click="year--" />
-        <span class="min-w-14 text-center text-sm font-semibold tabular-nums">{{ year }}</span>
+        <span class="min-w-14 text-center text-sm font-semibold tabular-nums text-surface-900 dark:text-surface-0">{{
+          year
+        }}</span>
         <Button icon="pi pi-chevron-right" text rounded aria-label="Następny rok" @click="year++" />
       </div>
       <Button v-if="year !== currentYear" label="Bieżący rok" text size="small" @click="year = currentYear" />
