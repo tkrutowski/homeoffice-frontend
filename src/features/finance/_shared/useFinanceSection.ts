@@ -82,22 +82,25 @@ export function useFinanceSectionLinks() {
   return computed(() => FINANCE_SECTION_LINKS.filter(link => link.can(authorizationStore)));
 }
 
+/** Pierwszy segment po `/finance/` → sekcja (trasy: `/finance/<sekcja>/...`). */
+const SECTION_BY_SEGMENT: Record<string, FinanceSection> = {
+  payments: 'payments',
+  purchases: 'purchases',
+  transactions: 'transactions',
+  loans: 'loans',
+  proposals: 'proposals',
+  fees: 'fees',
+  cards: 'cards',
+  banks: 'banks',
+  firms: 'firms',
+};
+
 export function useFinanceSection() {
   const route = useRoute();
   return computed<FinanceSection | null>(() => {
     const path = route.path;
-    if (path === '/home') return 'dashboard';
-    if (path.startsWith('/finance/payment')) return 'payments';
-    // Transakcje leżą pod `/finance/purchase/transactions` - muszą być sprawdzone przed zakupami.
-    if (path.startsWith('/finance/purchase/transactions')) return 'transactions';
-    if (path.startsWith('/finance/purchase') || path.startsWith('/finances/purchase')) return 'purchases';
-    // `/finance/loan-proposal` też zaczyna się od `/finance/loan` - musi być sprawdzone wcześniej.
-    if (path.startsWith('/finance/loan-proposal')) return 'proposals';
-    if (path.startsWith('/finance/loan')) return 'loans';
-    if (path.startsWith('/finance/fee') || path.startsWith('/finances/fee')) return 'fees';
-    if (path.startsWith('/finance/card')) return 'cards';
-    if (path.startsWith('/finance/bank') || path.startsWith('/finances/bank')) return 'banks';
-    if (path.startsWith('/finance/firm') || path.startsWith('/finances/firm')) return 'firms';
-    return null;
+    if (path === '/finance' || path === '/finance/') return 'dashboard';
+    const segment = path.match(/^\/finance\/([^/]+)/)?.[1];
+    return segment ? (SECTION_BY_SEGMENT[segment] ?? null) : null;
   });
 }

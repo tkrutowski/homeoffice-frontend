@@ -1,4 +1,4 @@
-import { createRouter, createWebHistory, type RouteLocationNormalized } from 'vue-router';
+import { createRouter, createWebHistory, type RouteLocationNormalized, type RouteRecordRaw } from 'vue-router';
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -75,6 +75,40 @@ import FirmView from '@/views/share/FirmView.vue';
 
 //ACCOUNT
 import AccountSettingsView from '@/features/account/AccountSettingsView.vue';
+
+/**
+ * Dawne ścieżki Finansów (`/home`, `/finances/...`, `/finance/loan/all`, …) - zakładki, linki z e-maili.
+ * Przekierowanie na trasę po nazwie z tymi samymi parametrami i query.
+ */
+const LEGACY_FINANCE_ROUTES: [string, string][] = [
+  ['/home', 'FinanceHome'],
+  ['/finance/loan/all', 'Loans'],
+  ['/finance/loan/:isEdit/:loanId', 'Loan'],
+  ['/finance/loan/from-purchases/:purchaseIds', 'LoanFromPurchases'],
+  ['/finance/loan-proposal/all', 'LoanProposals'],
+  ['/finance/loan-proposal/review/:proposalId', 'LoanProposalReview'],
+  ['/finance/loan-proposal/review-purchase/:proposalId', 'PurchaseProposalReview'],
+  ['/finance/fee/all', 'Fees'],
+  ['/finances/fee/:isEdit/:feeId', 'Fee'],
+  ['/finance/bank/all', 'Banks'],
+  ['/finances/bank/:isEdit/:bankId', 'Bank'],
+  ['/finance/payment', 'Payments'],
+  ['/finance/payment/fee/:id', 'PaymentFee'],
+  ['/finance/payment/loan/:id', 'PaymentLoan'],
+  ['/finance/purchase/all', 'Purchases'],
+  ['/finance/purchase/current', 'PurchasesCurrent'],
+  ['/finance/purchase/transactions', 'Transactions'],
+  ['/finance/purchase/transactions/dashboard', 'TransactionsDashboard'],
+  ['/finances/purchase/:isEdit/:purchaseId', 'Purchase'],
+  ['/finance/card/:isEdit/:cardId', 'Card'],
+  ['/finance/firm/all', 'Firms'],
+  ['/finances/firm/:isEdit/:firmId', 'Firm'],
+];
+
+const legacyFinanceRedirects: RouteRecordRaw[] = LEGACY_FINANCE_ROUTES.map(([path, name]) => ({
+  path,
+  redirect: to => ({ name, params: to.params, query: to.query, hash: to.hash }),
+}));
 
 const routes = [
   {
@@ -247,27 +281,27 @@ const routes = [
   },
   //----------------------------------------------FINANCE--------------------------------------------
   {
-    path: '/home',
+    path: '/finance',
     name: 'FinanceHome',
     component: FinanceHomeView,
     meta: { mobileModuleBar: true },
   },
   // LOAN
   {
-    path: '/finance/loan/all',
+    path: '/finance/loans',
     name: 'Loans',
     component: LoansView,
     meta: { mobileModuleBar: true },
   },
   {
-    path: '/finance/loan/:isEdit/:loanId',
+    path: '/finance/loans/:isEdit/:loanId',
     name: 'Loan',
     component: LoanView,
     meta: { mobileModuleBar: true, mobileFormPage: true },
     props: true,
   },
   {
-    path: '/finance/loan/from-purchases/:purchaseIds',
+    path: '/finance/loans/from-purchases/:purchaseIds',
     name: 'LoanFromPurchases',
     component: LoanView,
     meta: { mobileModuleBar: true, mobileFormPage: true },
@@ -275,20 +309,20 @@ const routes = [
   },
   // LOAN PROPOSAL
   {
-    path: '/finance/loan-proposal/all',
+    path: '/finance/proposals',
     name: 'LoanProposals',
     component: LoanProposalsView,
     meta: { mobileModuleBar: true },
   },
   {
-    path: '/finance/loan-proposal/review/:proposalId',
+    path: '/finance/proposals/:proposalId/loan',
     name: 'LoanProposalReview',
     component: LoanView,
     meta: { mobileModuleBar: true, mobileFormPage: true },
     props: true,
   },
   {
-    path: '/finance/loan-proposal/review-purchase/:proposalId',
+    path: '/finance/proposals/:proposalId/purchase',
     name: 'PurchaseProposalReview',
     component: PurchaseView,
     meta: { mobileModuleBar: true, mobileFormPage: true },
@@ -296,13 +330,13 @@ const routes = [
   },
   // FEE
   {
-    path: '/finance/fee/all',
+    path: '/finance/fees',
     name: 'Fees',
     component: FeesView,
     meta: { mobileModuleBar: true },
   },
   {
-    path: '/finances/fee/:isEdit/:feeId',
+    path: '/finance/fees/:isEdit/:feeId',
     name: 'Fee',
     component: FeeView,
     meta: { mobileModuleBar: true, mobileFormPage: true },
@@ -310,13 +344,13 @@ const routes = [
   },
   // BANK
   {
-    path: '/finance/bank/all',
+    path: '/finance/banks',
     name: 'Banks',
     component: BanksView,
     meta: { mobileModuleBar: true },
   },
   {
-    path: '/finances/bank/:isEdit/:bankId',
+    path: '/finance/banks/:isEdit/:bankId',
     name: 'Bank',
     component: BankView,
     meta: { mobileModuleBar: true, mobileFormPage: true },
@@ -324,21 +358,21 @@ const routes = [
   },
   //--------------------------------------------------------PAYMENT
   {
-    path: '/finance/payment',
+    path: '/finance/payments',
     name: 'Payments',
     component: PaymentsView,
     meta: { mobileModuleBar: true },
     props: true,
   },
   {
-    path: '/finance/payment/fee/:id',
+    path: '/finance/payments/fee/:id',
     name: 'PaymentFee',
     component: PaymentScheduleView,
     meta: { mobileModuleBar: true, mobileFormPage: true },
     props: (route: RouteLocationNormalized) => ({ kind: 'fee', id: Number(route.params.id) }),
   },
   {
-    path: '/finance/payment/loan/:id',
+    path: '/finance/payments/loan/:id',
     name: 'PaymentLoan',
     component: PaymentScheduleView,
     meta: { mobileModuleBar: true, mobileFormPage: true },
@@ -346,35 +380,35 @@ const routes = [
   },
   //---------------------------------------------------------------PURCHASE
   {
-    path: '/finance/purchase/all',
+    path: '/finance/purchases/all',
     name: 'Purchases',
     component: PurchasesView,
     meta: { mobileModuleBar: true },
     props: true,
   },
   {
-    path: '/finance/purchase/current',
+    path: '/finance/purchases',
     name: 'PurchasesCurrent',
     component: PurchasesCurrentView,
     meta: { mobileModuleBar: true },
     props: true,
   },
   {
-    path: '/finance/purchase/transactions',
+    path: '/finance/transactions',
     name: 'Transactions',
     component: TransactionsView,
     meta: { mobileModuleBar: true },
     props: true,
   },
   {
-    path: '/finance/purchase/transactions/dashboard',
+    path: '/finance/transactions/analysis',
     name: 'TransactionsDashboard',
     component: TransactionsDashboardView,
     meta: { mobileModuleBar: true },
     props: true,
   },
   {
-    path: '/finances/purchase/:isEdit/:purchaseId',
+    path: '/finance/purchases/:isEdit/:purchaseId',
     name: 'Purchase',
     component: PurchaseView,
     meta: { mobileModuleBar: true, mobileFormPage: true },
@@ -389,7 +423,7 @@ const routes = [
     props: true,
   },
   {
-    path: '/finance/card/:isEdit/:cardId',
+    path: '/finance/cards/:isEdit/:cardId',
     name: 'Card',
     component: CardView,
     meta: { mobileModuleBar: true, mobileFormPage: true },
@@ -425,18 +459,19 @@ const routes = [
   //-----------------------------------------------SHARE---------------------------------------------
   // FIRM
   {
-    path: '/finance/firm/all',
+    path: '/finance/firms',
     name: 'Firms',
     component: FirmsView,
     meta: { mobileModuleBar: true },
   },
   {
-    path: '/finances/firm/:isEdit/:firmId',
+    path: '/finance/firms/:isEdit/:firmId',
     name: 'Firm',
     component: FirmView,
     meta: { mobileModuleBar: true },
     props: true,
   },
+  ...legacyFinanceRedirects,
 ];
 
 const router = createRouter({

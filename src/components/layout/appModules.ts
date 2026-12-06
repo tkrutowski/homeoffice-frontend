@@ -21,8 +21,7 @@ export const APP_MODULES: AppModuleLink[] = [
     label: 'Finanse',
     icon: 'pi-wallet',
     to: { name: 'FinanceHome' },
-    // `/home` to tablica Finance; `/finances/...` to formularze (stara pisownia ścieżek).
-    matches: path => path === '/home' || path.startsWith('/finance'),
+    matches: path => path === '/finance' || path.startsWith('/finance/'),
     hasAccess: authStore => authStore.hasAccessFinance,
   },
   {
