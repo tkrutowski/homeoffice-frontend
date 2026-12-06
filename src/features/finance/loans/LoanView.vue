@@ -325,7 +325,8 @@
   />
   <ConfirmationDialog
     v-model:visible="showIgnoreDialog"
-    msg="Czy odrzucić tę propozycję kredytu?"
+    title="Odrzucić propozycję kredytu?"
+    msg="Nie będzie już widoczna na liście do przejrzenia."
     label="Odrzuć"
     @save="ignoreProposal"
     @cancel="showIgnoreDialog = false"

@@ -118,8 +118,16 @@
     const p = pending.value;
     if (!p) return '';
     const name = escapeHtml(p.card.name);
-    if (p.kind === 'delete') return `Czy usunąć kartę <b>${name}</b>?`;
-    return `Czy oznaczyć kartę <b>${name}</b> jako <b>${p.card.activeStatus === 'ACTIVE' ? 'nieaktywną' : 'aktywną'}</b>?`;
+    if (p.kind === 'delete') return `<b>${name}</b> zniknie z listy kart.`;
+    return p.card.activeStatus === 'ACTIVE'
+      ? `<b>${name}</b> nie będzie proponowana przy nowych zakupach.`
+      : `<b>${name}</b> znów będzie do wyboru przy zakupach.`;
+  });
+  const confirmTitle = computed(() => {
+    const p = pending.value;
+    if (!p) return '';
+    if (p.kind === 'delete') return 'Usunąć kartę?';
+    return p.card.activeStatus === 'ACTIVE' ? 'Oznaczyć kartę jako nieaktywną?' : 'Oznaczyć kartę jako aktywną?';
   });
   async function confirm() {
     const p = pending.value;
@@ -184,8 +192,15 @@
 <template>
   <ConfirmationDialog
     :visible="pending !== null"
+    :title="confirmTitle"
     :msg="confirmMessage"
-    :label="pending?.kind === 'delete' ? 'Usuń' : 'Zmień'"
+    :label="
+      pending?.kind === 'delete'
+        ? 'Usuń'
+        : pending?.card.activeStatus === 'ACTIVE'
+          ? 'Oznacz jako nieaktywną'
+          : 'Oznacz jako aktywną'
+    "
     @save="confirm"
     @cancel="pending = null"
   />

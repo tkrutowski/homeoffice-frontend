@@ -127,8 +127,8 @@
     if (!p) return '';
     const subject = escapeHtml(p.proposal.sourceSubject ?? 'bez tematu');
     return p.kind === 'ignore'
-      ? `Czy odrzucić propozycję <b>${subject}</b>?`
-      : `Czy usunąć propozycję <b>${subject}</b>?`;
+      ? `<b>${subject}</b> nie będzie już na liście do przejrzenia.`
+      : `<b>${subject}</b> zostanie usunięta razem z zapisanym e-mailem.`;
   });
   async function confirm() {
     const p = pending.value;
@@ -163,6 +163,7 @@
 <template>
   <ConfirmationDialog
     :visible="pending !== null"
+    :title="pending?.kind === 'delete' ? 'Usunąć propozycję?' : 'Odrzucić propozycję?'"
     :msg="confirmMessage"
     :label="pending?.kind === 'delete' ? 'Usuń' : 'Odrzuć'"
     @save="confirm"

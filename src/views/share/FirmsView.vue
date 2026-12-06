@@ -11,6 +11,7 @@
   import TheMenuFinance from '@/features/finance/_shared/TheMenuFinance.vue';
   import MainPageShell from '@/components/layout/MainPageShell.vue';
   import type { ResponseData } from '@/types/User.ts';
+  import { escapeHtml } from '@/features/finance/purchases/usePurchaseLookup';
 
   const firmStore = useFirmsStore();
   const toast = useToast();
@@ -44,7 +45,7 @@
 
   const deleteConfirmationMessage = computed(() => {
     if (firmTemp.value) {
-      return `Czy chcesz usunąc firmę: <b>${firmTemp.value.name}</b>?`;
+      return `<b>${escapeHtml(firmTemp.value.name)}</b> zniknie z listy firm.`;
     }
     return 'No message';
   });
@@ -115,6 +116,7 @@
 <template>
   <ConfirmationDialog
     v-model:visible="showDeleteConfirmationDialog"
+    title="Usunąć firmę?"
     :msg="deleteConfirmationMessage"
     label="Usuń"
     @save="submitDelete"

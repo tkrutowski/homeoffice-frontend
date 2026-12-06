@@ -42,7 +42,7 @@
   // ===== Usuń =====
   const toDelete = ref<Bank | null>(null);
   const deleteMessage = computed(() =>
-    toDelete.value ? `Czy usunąć bank <b>${escapeHtml(toDelete.value.name)}</b>?` : ''
+    toDelete.value ? `<b>${escapeHtml(toDelete.value.name)}</b> zniknie z listy banków.` : ''
   );
   async function confirmDelete() {
     const bank = toDelete.value;
@@ -92,6 +92,7 @@
 <template>
   <ConfirmationDialog
     :visible="toDelete !== null"
+    title="Usunąć bank?"
     :msg="deleteMessage"
     label="Usuń"
     @save="confirmDelete"

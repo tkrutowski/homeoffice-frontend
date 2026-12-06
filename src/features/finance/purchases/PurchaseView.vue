@@ -398,7 +398,8 @@
   />
   <ConfirmationDialog
     v-model:visible="showIgnoreDialog"
-    msg="Czy odrzucić tę propozycję zakupu? Nie będzie już widoczna na liście do przejrzenia."
+    title="Odrzucić propozycję zakupu?"
+    msg="Nie będzie już widoczna na liście do przejrzenia."
     label="Odrzuć"
     @save="ignoreProposal"
     @cancel="showIgnoreDialog = false"

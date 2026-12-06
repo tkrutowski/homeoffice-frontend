@@ -36,18 +36,32 @@
       const items = a.purchases
         .map(p => `<li>${escapeHtml(p.name)}: ${UtilsService.formatCurrency(p.amount)}</li>`)
         .join('');
-      return `Czy oznaczyć jako <b>spłacone</b>?<ul style="margin:8px 0;padding-left:20px">${items}</ul>Razem: <b>${UtilsService.formatCurrency(
+      return `<ul style="margin:0 0 8px;padding-left:20px">${items}</ul>Razem: <b>${UtilsService.formatCurrency(
         sumPurchases(a.purchases)
       )}</b>`;
     }
     if (a.kind === 'toggle') {
       const target = a.purchase.paymentStatus === PaymentStatus.PAID ? 'Do spłaty' : 'Spłacony';
-      return `Czy zmienić status zakupu <b>${escapeHtml(a.purchase.name)}</b> na <b>${target}</b>?`;
+      return `<b>${escapeHtml(a.purchase.name)}</b> · ${UtilsService.formatCurrency(a.purchase.amount)} - status zmieni się na <b>${target}</b>.`;
     }
-    return `Czy usunąć zakup <b>${escapeHtml(a.purchase.name)}</b>?`;
+    return `<b>${escapeHtml(a.purchase.name)}</b> · ${UtilsService.formatCurrency(a.purchase.amount)}. Tej operacji nie można cofnąć.`;
+  });
+  const title = computed(() => {
+    const a = action.value;
+    if (!a) return '';
+    if (a.kind === 'markPaid')
+      return a.purchases.length > 1
+        ? `Oznaczyć ${a.purchases.length} zakupy jako spłacone?`
+        : 'Oznaczyć zakup jako spłacony?';
+    if (a.kind === 'toggle') return 'Zmienić status zakupu?';
+    return 'Usunąć zakup?';
   });
   const confirmLabel = computed(() =>
-    action.value?.kind === 'remove' ? 'Usuń' : action.value?.kind === 'markPaid' ? 'Oznacz jako spłacone' : 'Zmień'
+    action.value?.kind === 'remove'
+      ? 'Usuń'
+      : action.value?.kind === 'markPaid'
+        ? 'Oznacz jako spłacone'
+        : 'Zmień status'
   );
 
   function open(a: Action) {
@@ -108,6 +122,7 @@
 <template>
   <ConfirmationDialog
     v-model:visible="visible"
+    :title="title"
     :msg="message"
     :label="confirmLabel"
     @save="confirm"

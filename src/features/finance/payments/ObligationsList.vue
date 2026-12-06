@@ -253,9 +253,7 @@
   const deleteMessage = computed(() => {
     if (!toDelete.value) return '';
     const extra = isLoan.value ? '<br/><small>Zakupy zamienione na ten kredyt wrócą do „Do spłaty”.</small>' : '';
-    return `Czy usunąć ${texts.value.one === 'kredyt' ? 'kredyt' : 'opłatę'} <b>${escapeHtml(
-      toDelete.value.schedule.name
-    )}</b> razem z harmonogramem?${extra}`;
+    return `<b>${escapeHtml(toDelete.value.schedule.name)}</b> zostanie usunięt${isLoan.value ? 'y' : 'a'} razem z harmonogramem rat.${extra}`;
   });
   async function confirmDelete() {
     const item = toDelete.value;
@@ -353,6 +351,7 @@
   <PaymentStatusConfirm ref="statusConfirm" />
   <ConfirmationDialog
     :visible="toDelete !== null"
+    :title="isLoan ? 'Usunąć kredyt?' : 'Usunąć opłatę?'"
     :msg="deleteMessage"
     label="Usuń"
     @save="confirmDelete"

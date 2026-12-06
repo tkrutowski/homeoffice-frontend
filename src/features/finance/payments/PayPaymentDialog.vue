@@ -1,159 +1,221 @@
 <script setup lang="ts">
-  import { ref, watch, type PropType } from 'vue';
-  import OfficeButton from '@/components/OfficeButton.vue';
+  /**
+   * Okno wpłaty raty (kredyt / opłata): kwota i data obok siebie (skróty Dziś / Wczoraj / W terminie),
+   * przy `allowCard` „Skąd zapłacono” jako kafelki - z konta albo karta kredytowa (powstaje zakup do spłaty).
+   */
+  import { computed, ref, watch } from 'vue';
   import moment from 'moment';
-  import { UtilsService } from '@/service/UtilsService.ts';
+  import { UtilsService } from '@/service/UtilsService';
   import type { Card } from '@/features/finance/cards/types';
+  import { cardLast4 } from '@/features/finance/cards/cardDisplay';
+  import {
+    dialogClass,
+    dialogErrorClass,
+    dialogHintClass,
+    dialogLabelClass,
+    dialogPt,
+    useDialogPosition,
+  } from '@/config/dialogPt';
+  import { ptDatePickerField } from '@/config/formFieldPt';
+
+  const visible = defineModel<boolean>('visible', { default: false });
+
+  const props = withDefaults(
+    defineProps<{
+      date?: Date | null;
+      amount?: number;
+      isEdit?: boolean;
+      /** Pokazuje „Skąd zapłacono” (raty kredytu i opłat przy oznaczaniu jako zapłacone). */
+      allowCard?: boolean;
+      cards?: Card[];
+      cardsLoading?: boolean;
+      /** Czego dotyczy wpłata (np. nazwa kredytu / opłaty i termin raty) - pod tytułem okna. */
+      subtitle?: string;
+      /** Termin raty - skrót „W terminie”. */
+      deadline?: Date | null;
+    }>(),
+    {
+      date: null,
+      amount: 0,
+      isEdit: false,
+      allowCard: false,
+      cards: () => [],
+      cardsLoading: false,
+      subtitle: '',
+      deadline: null,
+    }
+  );
 
   const emit = defineEmits<{
     /** `idCard` = null → płatność z konta; liczba → zapłacono kartą (tylko gdy `allowCard`). */
     (e: 'save', date: Date, amount: number, idCard: number | null): void;
     (e: 'cancel'): void;
   }>();
-  const props = defineProps({
-    date: {
-      type: Date,
-      require: false,
-      default: '',
-    },
-    amount: {
-      type: Number,
-      require: true,
-      default: 0,
-    },
-    isEdit: {
-      type: Boolean,
-      require: false,
-      default: false,
-    },
-    /** Pokazuje wybór „Zapłacono kartą kredytową” (raty kredytu i opłat przy oznaczaniu jako zapłacone). */
-    allowCard: {
-      type: Boolean,
-      required: false,
-      default: false,
-    },
-    cards: {
-      type: Array as PropType<Card[]>,
-      required: false,
-      default: () => [],
-    },
-    cardsLoading: {
-      type: Boolean,
-      required: false,
-      default: false,
-    },
-    /** Czego dotyczy wpłata (np. nazwa kredytu / opłaty i termin raty) - pod tytułem okna. */
-    subtitle: {
-      type: String,
-      required: false,
-      default: '',
-    },
-  });
-  const newDate = ref<Date>(props.date);
-  const newAmount = ref<number>(props.amount);
+
+  const position = useDialogPosition();
+  const newDate = ref<Date | null>(null);
+  const newAmount = ref<number | null>(props.amount);
   const newCardId = ref<number | null>(null);
   const submitted = ref(false);
 
-  // Każde otwarcie okna zaczyna od płatności z konta.
-  const onShow = () => {
-    newCardId.value = null;
-    submitted.value = false;
-  };
-
   watch(
     () => props.amount,
-    newValue => {
-      newAmount.value = newValue;
-    },
+    value => (newAmount.value = value),
     { immediate: true }
   );
-
   watch(
     () => props.date,
-    newValue => {
-      newDate.value = moment(newValue).toDate();
-    },
+    value => (newDate.value = value ? moment(value).toDate() : new Date()),
     { immediate: true }
   );
 
-  const isValid = () => {
-    return newAmount.value > 0 && !!newDate.value;
-  };
-  const showErrorAmount = () => {
-    return submitted.value && !(newAmount.value > 0);
-  };
-  const showErrorDate = () => {
-    return submitted.value && !newDate.value;
-  };
-  const submit = () => {
-    submitted.value = true;
-    if (isValid()) {
-      emit('save', newDate.value, newAmount.value, props.allowCard ? newCardId.value : null);
-      submitted.value = false;
+  // Każde otwarcie okna zaczyna od płatności z konta.
+  function onShow() {
+    newCardId.value = null;
+    submitted.value = false;
+  }
+
+  const day = (offset: number) => moment().startOf('day').add(offset, 'day').toDate();
+  const sameDay = (a: Date | null, b: Date | null) => !!a && !!b && moment(a).isSame(b, 'day');
+  const shortcuts = computed(() => {
+    const list = [
+      { label: 'Dziś', date: day(0) },
+      { label: 'Wczoraj', date: day(-1) },
+    ];
+    if (props.deadline && !list.some(s => sameDay(s.date, props.deadline))) {
+      list.push({ label: 'W terminie', date: props.deadline });
     }
-  };
-  const cancel = () => {
-    emit('cancel');
-  };
+    return list;
+  });
+
+  const amountError = computed(() => submitted.value && !((newAmount.value ?? 0) > 0));
+  const dateError = computed(() => submitted.value && !newDate.value);
+
+  function submit() {
+    submitted.value = true;
+    if (amountError.value || dateError.value || !newDate.value) return;
+    emit('save', newDate.value, newAmount.value ?? 0, props.allowCard ? newCardId.value : null);
+    submitted.value = false;
+  }
+
+  const tileClass = (active: boolean) =>
+    active
+      ? 'border-2 border-primary bg-primary-50 font-semibold text-surface-900 dark:bg-primary-950/40 dark:text-surface-0'
+      : 'border border-surface-300 bg-surface-0 text-surface-700 hover:border-surface-400 dark:border-surface-600 dark:bg-surface-900 dark:text-surface-300';
+  const chipClass = (active: boolean) =>
+    active
+      ? 'border-primary bg-primary-50 font-semibold text-primary-800 dark:bg-primary-950/40 dark:text-primary-300'
+      : 'border-surface-300 text-surface-700 hover:bg-surface-100 dark:border-surface-600 dark:text-surface-300 dark:hover:bg-surface-800';
 </script>
 
 <template>
-  <Dialog modal class="p-fluid min-w-50vw" close-on-escape @abort="cancel" @show="onShow">
+  <Dialog
+    v-model:visible="visible"
+    modal
+    :position="position"
+    :draggable="false"
+    :class="[dialogClass, 'max-w-md']"
+    :pt="dialogPt"
+    @show="onShow"
+  >
     <template #header>
-      <div class="flex flex-col gap-0.5">
-        <h3 class="m-0">
-          {{ $props.isEdit ? 'Edytuj wpłatę' : 'Dodaj wpłatę' }}
-        </h3>
+      <div class="flex min-w-0 flex-col gap-0.5">
+        <h2 class="m-0 text-lg font-bold text-surface-900 dark:text-surface-0">
+          {{ isEdit ? 'Edytuj wpłatę' : 'Dodaj wpłatę' }}
+        </h2>
         <span v-if="subtitle" class="text-sm text-surface-600 dark:text-surface-400">{{ subtitle }}</span>
       </div>
     </template>
-    <!-- DATE -->
-    <div class="flex flex-col mb-3">
-      <label class="mb-0" for="name">Data płatności:</label>
-      <DatePicker v-model="newDate" show-icon date-format="yy-mm-dd" :invalid="showErrorDate()" />
-      <small class="p-error">{{ showErrorDate() ? 'Data płatności jest wymagana.' : ' ' }}</small>
+
+    <div class="grid grid-cols-2 gap-3">
+      <div class="flex min-w-0 flex-col gap-1.5">
+        <label :class="dialogLabelClass" for="pay-amount">Kwota</label>
+        <InputNumber
+          v-model="newAmount"
+          input-id="pay-amount"
+          mode="currency"
+          currency="PLN"
+          locale="pl-PL"
+          :min="0"
+          :invalid="amountError"
+          fluid
+          :pt="{ pcInputText: { root: { class: 'h-12 text-lg font-bold' } } }"
+          @focus="UtilsService.selectText"
+        />
+        <small v-if="amountError" :class="dialogErrorClass">Podaj kwotę większą od zera.</small>
+      </div>
+      <div class="flex min-w-0 flex-col gap-1.5">
+        <label :class="dialogLabelClass" for="pay-date">Data płatności</label>
+        <DatePicker
+          v-model="newDate"
+          input-id="pay-date"
+          show-icon
+          icon-display="input"
+          date-format="dd.mm.yy"
+          :invalid="dateError"
+          fluid
+          :pt="{ ...ptDatePickerField, pcInputText: { root: { class: 'h-12 w-full' } } }"
+        />
+        <small v-if="dateError" :class="dialogErrorClass">Data płatności jest wymagana.</small>
+      </div>
+    </div>
+    <div class="-mt-2 flex flex-wrap justify-end gap-1.5">
+      <button
+        v-for="s in shortcuts"
+        :key="s.label"
+        type="button"
+        class="rounded-full border px-2.5 py-0.5 text-xs transition-colors"
+        :class="chipClass(sameDay(newDate, s.date))"
+        @click="newDate = s.date"
+      >
+        {{ s.label }}
+      </button>
     </div>
 
-    <!-- AMOUNT -->
-    <div class="flex flex-col mb-1">
-      <label class="mb-0" for="amount">Kwota:</label>
-      <InputNumber
-        id="amount"
-        v-model="newAmount"
-        :class="{ 'p-invalid': showErrorAmount() }"
-        required="true"
-        :min-fraction-digits="0"
-        :max-fraction-digits="2"
-        mode="currency"
-        currency="PLN"
-        locale="pl-PL"
-        @focus="UtilsService.selectText"
-      />
-      <small class="p-error">{{ showErrorAmount() ? 'Pole jest wymagane.' : ' ' }}</small>
-    </div>
-
-    <!-- CARD (tylko gdy allowCard) -->
-    <div v-if="allowCard" class="flex flex-col mb-1">
-      <label class="mb-0" for="card">Zapłacono kartą kredytową:</label>
-      <Select
-        id="card"
-        v-model="newCardId"
-        :options="cards"
-        option-label="name"
-        option-value="id"
-        placeholder="Nie - płatność z konta"
-        :loading="cardsLoading"
-        show-clear
-      />
-      <small v-if="newCardId" class="text-surface-600 dark:text-surface-400">
-        Na karcie powstanie zakup do spłaty. Wydatek zostanie zaksięgowany dopiero przy spłacie karty.
+    <div v-if="allowCard" class="flex flex-col gap-1.5">
+      <span id="pay-source-label" :class="dialogLabelClass">Skąd zapłacono</span>
+      <div role="radiogroup" aria-labelledby="pay-source-label" class="flex flex-col gap-1.5">
+        <button
+          type="button"
+          role="radio"
+          :aria-checked="newCardId === null"
+          class="flex items-center rounded-xl px-3 py-2.5 text-left text-sm transition-colors"
+          :class="tileClass(newCardId === null)"
+          @click="newCardId = null"
+        >
+          Z konta
+        </button>
+        <template v-if="cardsLoading">
+          <Skeleton height="2.75rem" border-radius="0.75rem" />
+        </template>
+        <button
+          v-for="card in cards"
+          :key="card.id"
+          type="button"
+          role="radio"
+          :aria-checked="newCardId === card.id"
+          class="flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-sm transition-colors"
+          :class="tileClass(newCardId === card.id)"
+          @click="newCardId = card.id"
+        >
+          <span class="truncate">Kartą: {{ card.name }}</span>
+          <span v-if="card.cardNumber" class="shrink-0 text-xs text-surface-600 dark:text-surface-400">
+            •• {{ cardLast4(card.cardNumber) }}
+          </span>
+        </button>
+      </div>
+      <small :class="dialogHintClass">
+        {{
+          newCardId
+            ? 'Na karcie powstanie zakup do spłaty. Wydatek zostanie zaksięgowany dopiero przy spłacie karty.'
+            : 'Kartą: powstanie zakup do spłaty, wydatek w dniu spłaty karty.'
+        }}
       </small>
     </div>
+
     <template #footer>
-      <div class="flex flex-row justify-content-end gap-2">
-        <OfficeButton text="Anuluj" btn-type="office-regular" @click="cancel" />
-        <OfficeButton text="Zapisz" btn-type="office-save" @click="submit" />
-      </div>
+      <Button label="Anuluj" text severity="secondary" @click="emit('cancel')" />
+      <Button :label="isEdit ? 'Zapisz zmiany' : 'Zapisz wpłatę'" @click="submit" />
     </template>
   </Dialog>
 </template>

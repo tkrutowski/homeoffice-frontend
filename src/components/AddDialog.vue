@@ -1,8 +1,7 @@
 <script setup lang="ts">
-  import OfficeButton from '@/components/OfficeButton.vue';
-  import FormSectionCard from '@/components/FormSectionCard.vue';
+  /** Proste okno dodania pozycji (jedno albo dwa pola tekstowe), np. „Nowa etykieta”. */
   import { ptFieldInputText } from '@/config/formFieldPt';
-  import { PencilSquareIcon } from '@heroicons/vue/24/outline';
+  import { dialogClass, dialogLabelClass, dialogPt, useDialogPosition } from '@/config/dialogPt';
   import { ref, watch } from 'vue';
 
   const visible = defineModel<boolean>('visible', { default: false });
@@ -39,6 +38,7 @@
     (e: 'cancel'): void;
   }>();
 
+  const position = useDialogPosition();
   const input1 = ref<string>(props.value1);
   const input2 = ref<string>(props.value2);
 
@@ -69,29 +69,26 @@
 </script>
 
 <template>
-  <Dialog v-model:visible="visible" :style="{ width: 'min(95vw, 32rem)' }" :modal="true">
-    <template #header>
-      <p class="text-xl font-medium text-surface-900 dark:text-surface-0">{{ msg }}</p>
-    </template>
-    <FormSectionCard title="Dane" :icon="PencilSquareIcon">
-      <div class="flex flex-col gap-5">
-        <div class="flex flex-col gap-2">
-          <label class="text-sm text-surface-600 dark:text-surface-400" for="add-dialog-input1">{{ label1 }}</label>
-          <InputText id="add-dialog-input1" v-model="input1" :pt="ptFieldInputText" autofocus />
-        </div>
-        <div v-if="label2 !== 'label2'" class="flex flex-col gap-2">
-          <label class="text-sm text-surface-600 dark:text-surface-400" for="add-dialog-input2">{{ label2 }}</label>
-          <InputText id="add-dialog-input2" v-model="input2" :pt="ptFieldInputText" />
-        </div>
-      </div>
-    </FormSectionCard>
+  <Dialog
+    v-model:visible="visible"
+    modal
+    :header="msg"
+    :position="position"
+    :draggable="false"
+    :class="[dialogClass, 'max-w-md']"
+    :pt="dialogPt"
+  >
+    <div class="flex flex-col gap-1.5">
+      <label :class="dialogLabelClass" for="add-dialog-input1">{{ label1 }}</label>
+      <InputText id="add-dialog-input1" v-model="input1" :pt="ptFieldInputText" autofocus @keydown.enter="save" />
+    </div>
+    <div v-if="label2 !== 'label2'" class="flex flex-col gap-1.5">
+      <label :class="dialogLabelClass" for="add-dialog-input2">{{ label2 }}</label>
+      <InputText id="add-dialog-input2" v-model="input2" :pt="ptFieldInputText" />
+    </div>
     <template #footer>
-      <div class="flex flex-row gap-4">
-        <OfficeButton text="Anuluj" btn-type="office-regular" @click="cancel" @abort="cancel" />
-        <OfficeButton text="zapisz" btn-type="office-save" @click="save" />
-      </div>
+      <Button label="Anuluj" text severity="secondary" @click="cancel" />
+      <Button label="Zapisz" @click="save" />
     </template>
   </Dialog>
 </template>
-
-<style scoped></style>

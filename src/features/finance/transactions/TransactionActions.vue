@@ -34,9 +34,9 @@
     const t = toDelete.value;
     if (!t) return '';
     const name = t.description || firmStore.getFirm(t.idFirm)?.name || 'transakcję';
-    return `Usunąć transakcję <b>${escapeHtml(name)}</b> z dnia ${escapeHtml(t.transactionDate)} na kwotę <b>${escapeHtml(
+    return `<b>${escapeHtml(name)}</b> · ${escapeHtml(t.transactionDate)} · <b>${escapeHtml(
       UtilsService.formatCurrency(Math.abs(Number(t.amount))) ?? ''
-    )}</b>?`;
+    )}</b>. Tej operacji nie można cofnąć.`;
   });
 
   function openMenu(event: Event, transaction: BankTransaction) {
@@ -68,6 +68,7 @@
   <Menu ref="menu" :model="items" popup />
   <ConfirmationDialog
     v-model:visible="showConfirm"
+    title="Usunąć transakcję?"
     :msg="confirmMessage"
     @save="confirmDelete"
     @cancel="showConfirm = false"

@@ -5,6 +5,7 @@
   import { PaymentStatus, type Payment } from '@/features/finance/payments/types';
   import { useUpdateLoanStatusMutation } from '@/features/finance/loans/queries/useLoansMutations';
   import { useUpdateFeeStatusMutation } from '@/features/finance/fees/queries/useFeesMutations';
+  import { escapeHtml } from '@/features/finance/purchases/usePurchaseLookup';
 
   /**
    * Zmiana statusu całego kredytu / opłaty (Spłacony ↔ Do spłaty) z potwierdzeniem - dawne „Zmień status” z menu
@@ -25,7 +26,13 @@
     if (!payment.value) return '';
     const what = isLoan.value ? 'kredytu' : 'opłaty';
     const target = newStatus.value === PaymentStatus.PAID ? 'Spłacony' : 'Do spłaty';
-    return `Czy chcesz zmienić status ${what} <b>${payment.value.name}</b> na <b>${target}</b>?`;
+    return `<b>${escapeHtml(payment.value.name)}</b> - status ${what} zmieni się na <b>${target}</b>.`;
+  });
+  const title = computed(() => {
+    const what = isLoan.value ? 'kredyt' : 'opłatę';
+    return newStatus.value === PaymentStatus.PAID
+      ? `Oznaczyć ${what} jako spłacon${isLoan.value ? 'y' : 'ą'}?`
+      : `Przywrócić ${what} do spłaty?`;
   });
 
   function ask(p: Payment) {
@@ -66,8 +73,9 @@
 <template>
   <ConfirmationDialog
     v-model:visible="visible"
+    :title="title"
     :msg="message"
-    label="Zmień status"
+    :label="newStatus === PaymentStatus.PAID ? 'Oznacz jako spłacon' + (isLoan ? 'y' : 'ą') : 'Przywróć do spłaty'"
     @save="save"
     @cancel="visible = false"
   />

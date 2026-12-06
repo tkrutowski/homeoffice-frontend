@@ -10,7 +10,10 @@
     categories: TransactionCategoryDto[];
     loading?: boolean;
     invalid?: boolean;
+    /** Pokazuje na dole listy „＋ Nowa kategoria” (zdarzenie `create` z wybraną zakładką). */
+    canCreate?: boolean;
   }>();
+  const emit = defineEmits<{ create: [type: TransactionCategoryType] }>();
 
   const model = defineModel<TransactionCategoryDto | null>({ default: null });
 
@@ -33,6 +36,11 @@
   function selectCategory(category: TransactionCategoryDto) {
     model.value = category;
     popoverRef.value?.hide();
+  }
+
+  function create() {
+    popoverRef.value?.hide();
+    emit('create', activeTab.value);
   }
 
   function setTab(tab: TransactionCategoryType) {
@@ -141,6 +149,15 @@
             </button>
           </li>
         </ul>
+        <button
+          v-if="canCreate"
+          type="button"
+          class="flex w-full items-center gap-2 border-t border-surface-200 px-3 py-2.5 text-left text-sm font-semibold text-primary hover:bg-surface-100 dark:border-surface-700 dark:hover:bg-surface-800"
+          @click="create"
+        >
+          <i class="pi pi-plus text-xs" aria-hidden="true" />
+          Nowa kategoria
+        </button>
       </div>
     </Popover>
 

@@ -12,6 +12,7 @@
   import { useUpdateFeeInstallmentMutation } from '@/features/finance/fees/queries/useFeesMutations';
   import { installmentErrorMessage } from '@/features/finance/payments/installmentErrors';
   import { UtilsService } from '@/service/UtilsService';
+  import { escapeHtml } from '@/features/finance/purchases/usePurchaseLookup';
 
   /**
    * „Zapłać” / „Edytuj wpłatę” dla raty kredytu albo opłaty z listy płatności (`GET /v1/finance/payment`) - bez
@@ -100,9 +101,9 @@
     const i = installment.value;
     if (!payment.value || !i) return '';
     const date = i.paymentDate ? i.paymentDate.toLocaleDateString('pl-PL') : '—';
-    return `Czy usunąć wpłatę <b>${payment.value.name}</b> z dnia <b>${date}</b> na kwotę <b>${UtilsService.formatCurrency(
+    return `<b>${escapeHtml(payment.value.name)}</b> · ${date} · <b>${UtilsService.formatCurrency(
       i.installmentAmountPaid
-    )}</b>?<br/><small>Jeśli zapłacono kartą, niespłacony zakup na karcie zostanie usunięty.</small>`;
+    )}</b>. Rata wróci do „Do zapłaty”.<br/><small>Jeśli zapłacono kartą, niespłacony zakup na karcie zostanie usunięty.</small>`;
   });
 
   function remove(p: Payment, i: Installment) {
@@ -147,11 +148,13 @@
     :cards="cards"
     :cards-loading="cardsQuery.isFetching.value"
     :subtitle="subtitle"
+    :deadline="installment?.paymentDeadline ?? null"
     @save="save"
     @cancel="visible = false"
   />
   <ConfirmationDialog
     v-model:visible="removeVisible"
+    title="Usunąć wpłatę?"
     :msg="removeMessage"
     label="Usuń wpłatę"
     @save="confirmRemove"

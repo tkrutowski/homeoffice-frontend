@@ -118,7 +118,7 @@
 
   // ===== Usuń =====
   const showDelete = ref(false);
-  const deleteMessage = computed(() => `Czy usunąć bank <b>${escapeHtml(bank.value.name)}</b>?`);
+  const deleteMessage = computed(() => `<b>${escapeHtml(bank.value.name)}</b> zniknie z listy banków.`);
   async function confirmDelete() {
     showDelete.value = false;
     try {
@@ -145,6 +145,7 @@
 <template>
   <ConfirmationDialog
     v-model:visible="showDelete"
+    title="Usunąć bank?"
     :msg="deleteMessage"
     label="Usuń"
     @save="confirmDelete"
