@@ -1,6 +1,5 @@
 <script setup lang="ts">
-  import { computed, type PropType } from 'vue';
-  import OfficeIconButton from '@/components/OfficeIconButton.vue';
+  import { computed, ref, useTemplateRef, type PropType } from 'vue';
   import LibraryOptionPills from '@/features/library/shelf/LibraryOptionPills.vue';
   import { AUDIOBOOK_PLATFORM_ORDER, getPlatformIcon } from '@/features/library/shelf/audiobookPlatformIcons';
   import { ptDatePickerField, ptSelectInField, ptTextareaField } from '@/config/formFieldPt';
@@ -93,8 +92,19 @@
 
   const emit = defineEmits<{
     bookstoreChange: [];
-    addBookstore: [];
+    /** „＋ Dodaj księgarnię” w liście - tekst z wyszukiwania jako nazwa. */
+    addBookstore: [name: string];
   }>();
+
+  /** Tekst wpisany w wyszukiwanie listy księgarń - nazwa nowej księgarni. */
+  const bookstoreFilter = ref('');
+  const bookstoreSelect = useTemplateRef<{ hide: (isFocus?: boolean) => void }>('bookstoreSelect');
+
+  function addBookstore() {
+    const name = bookstoreFilter.value.trim();
+    bookstoreSelect.value?.hide();
+    emit('addBookstore', name);
+  }
 
   const READING_STATUS_OPTIONS = [
     { value: ReadingStatus.NOT_READ, label: 'Planuję', icon: 'pi pi-bookmark' },
@@ -249,21 +259,35 @@
             </div>
             <Select
               id="userbook-bookstore"
+              ref="bookstoreSelect"
               v-model="selectedBookstore"
               :options="bookstores"
               option-label="name"
+              filter
+              filter-placeholder="Szukaj księgarni"
+              empty-filter-message="Nie ma takiej księgarni"
+              reset-filter-on-hide
               :loading="loadingBookstore"
               :pt="ptSelectInField"
               class="min-w-0 flex-1"
               @change="emit('bookstoreChange')"
-            />
+              @filter="bookstoreFilter = $event.value"
+              @hide="bookstoreFilter = ''"
+            >
+              <template #footer>
+                <button
+                  type="button"
+                  class="flex w-full items-center gap-2 border-t border-surface-200 px-4 py-3 text-left text-sm font-semibold text-primary hover:bg-surface-100 dark:border-surface-700 dark:hover:bg-surface-800"
+                  @click="addBookstore"
+                >
+                  <i class="pi pi-plus text-xs" aria-hidden="true" />
+                  <span class="min-w-0 truncate">
+                    Dodaj księgarnię<template v-if="bookstoreFilter.trim()"> „{{ bookstoreFilter.trim() }}”</template>
+                  </span>
+                </button>
+              </template>
+            </Select>
           </div>
-          <OfficeIconButton
-            title="Dodaj księgarnię"
-            :icon="loadingBookstore ? 'pi pi-spin pi-spinner' : 'pi pi-plus'"
-            class="h-11 w-11 shrink-0 self-center p-0 text-primary"
-            @click="emit('addBookstore')"
-          />
         </div>
         <small v-if="showErrorBookstore" :class="errorClass">Pole jest wymagane.</small>
       </div>

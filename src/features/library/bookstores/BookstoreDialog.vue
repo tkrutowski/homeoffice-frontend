@@ -5,6 +5,7 @@
 
   /**
    * Okno „Nowa księgarnia” / „Edytuj księgarnię”: nazwa (wymagana) i adres strony (opcjonalny).
+   * Używane na stronie Księgarni i w oknie półki („＋ Dodaj księgarnię” w liście księgarń).
    * Komputer: 560 px; telefon: pełny ekran ze strzałką ←. Usunięcie (`deletable`) potwierdza rodzic.
    */
   const visible = defineModel<boolean>('visible', { default: false });
@@ -12,10 +13,12 @@
     defineProps<{
       /** null = nowa księgarnia. */
       bookstore?: Bookstore | null;
+      /** Nowa księgarnia: wstępnie wpisana nazwa (np. tekst z wyszukiwania w oknie półki). */
+      defaultName?: string;
       deletable?: boolean;
       saving?: boolean;
     }>(),
-    { bookstore: null, deletable: false, saving: false }
+    { bookstore: null, defaultName: '', deletable: false, saving: false }
   );
   const emit = defineEmits<{
     (e: 'save', bookstore: Bookstore): void;
@@ -28,7 +31,7 @@
 
   watch(visible, open => {
     if (!open) return;
-    name.value = props.bookstore?.name ?? '';
+    name.value = props.bookstore?.name ?? props.defaultName;
     url.value = props.bookstore?.url ?? '';
     submitted.value = false;
   });

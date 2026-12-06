@@ -7,7 +7,7 @@
   import type { Author, Book, Category, Series, UserBook } from '@/features/library/shelf/types';
   import TheMenuLibrary from '@/features/library/_shared/TheMenuLibrary.vue';
   import MainPageShell from '@/components/layout/MainPageShell.vue';
-  import AddDialog from '@/components/AddDialog.vue';
+  import CategoryDialog from '@/features/library/catalog/CategoryDialog.vue';
   import AddEditSeriesDialog from '@/features/library/series/AddEditSeriesDialog.vue';
   import AuthorDialog from '@/features/library/authors/AuthorDialog.vue';
   import BookFormFields from '@/features/library/catalog/BookFormFields.vue';
@@ -592,34 +592,30 @@
     if (returnTo.value) leaveForm();
   }
 
+  /** Z okna kategorii (`CategoryDialog`): duplikat odrzuca okno i backend; nowa kategoria od razu wybrana. */
   async function saveCategory(name: string) {
-    showAddCategoryModal.value = false;
-    if (name.length === 0) {
-      showError('Uzupełnij brakujące elementy');
-    } else {
-      try {
-        const newCategory = await createCategoryMutation.mutateAsync({
-          id: 0,
-          name: name,
-        });
-        queryClient.setQueryData<Category[]>(libraryKeys.categories.list(), old => [...(old ?? []), newCategory]);
-        selectedCategories.value = [...selectedCategories.value, newCategory];
-        toast.add({
-          severity: 'success',
-          summary: 'Potwierdzenie',
-          detail: 'Dodano kategorię: ' + name,
-          life: 3000,
-        });
-      } catch (reason) {
-        const axiosError = reason as AxiosError;
-        toast.add({
-          severity: 'error',
-          summary: axiosError?.message,
-          detail: 'Nie dodano kategorii: ' + name,
-          life: 5000,
-        });
-      }
+    try {
+      const newCategory = await createCategoryMutation.mutateAsync({ id: 0, name });
+      queryClient.setQueryData<Category[]>(libraryKeys.categories.list(), old => [...(old ?? []), newCategory]);
+      selectCategory(newCategory);
+      showAddCategoryModal.value = false;
+      toast.add({ severity: 'success', summary: 'Potwierdzenie', detail: 'Dodano kategorię: ' + name, life: 3000 });
+    } catch (reason) {
+      toast.add({
+        severity: 'error',
+        summary: 'Błąd',
+        detail: UtilsService.getApiErrorMessage(reason as AxiosError, 'Nie dodano kategorii: ' + name),
+        life: 5000,
+      });
     }
+  }
+
+  /** „Użyj tej kategorii” / podobna kategoria z okna - istniejąca trafia do pola. */
+  function selectCategory(category: Category) {
+    if (!selectedCategories.value.some(c => c.id === category.id)) {
+      selectedCategories.value = [...selectedCategories.value, category];
+    }
+    showAddCategoryModal.value = false;
   }
 
   //
@@ -868,13 +864,12 @@
     @save="saveSeries"
     @cancel="cancelAddSeries"
   />
-  <AddDialog
+  <CategoryDialog
     v-model:visible="showAddCategoryModal"
-    msg="Dodaj kategorię"
-    label1="Nazwa:"
-    :value1="addCategoryPrefill"
+    :default-name="addCategoryPrefill"
+    :saving="createCategoryMutation.isPending.value"
     @save="saveCategory"
-    @cancel="showAddCategoryModal = false"
+    @use-existing="selectCategory"
   />
   <AddEditUserBookDialog
     v-model:visible="showUserbookDialog"

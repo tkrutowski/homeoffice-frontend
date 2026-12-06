@@ -134,6 +134,18 @@
     },
   ];
 
+  /** „Tomy cyklu”: komputer - okno z tomami; telefon - strona cyklu (pełny ekran z ←, te same tomy i asystent). */
+  async function showSeriesVolumes() {
+    if (!series.value) return;
+    if (isWide.value) {
+      showSeriesDialog.value = true;
+      return;
+    }
+    const seriesId = series.value.id;
+    await closeForNavigation();
+    void router.push({ name: 'SeriesDetail', params: { id: seriesId } });
+  }
+
   async function editInCatalog() {
     if (!book.value) return;
     const bookIdToEdit = book.value.id;
@@ -225,7 +237,15 @@
                   {{ series.title }}<template v-if="book.bookInSeriesNo"> · tom {{ book.bookInSeriesNo }}</template>
                 </span>
               </span>
-              <Button label="Tomy cyklu" size="small" outlined severity="secondary" @click="showSeriesDialog = true" />
+              <Button
+                label="Tomy cyklu"
+                size="small"
+                outlined
+                severity="secondary"
+                :icon="isWide ? undefined : 'pi pi-angle-right'"
+                icon-pos="right"
+                @click="showSeriesVolumes"
+              />
             </div>
           </div>
         </section>

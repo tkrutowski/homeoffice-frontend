@@ -1,6 +1,6 @@
 <script setup lang="ts">
   import { computed, nextTick, type PropType, ref, watch } from 'vue';
-  import AddDialog from '@/components/AddDialog.vue';
+  import BookstoreDialog from '@/features/library/bookstores/BookstoreDialog.vue';
   import UserBookFormFields from '@/features/library/shelf/UserBookFormFields.vue';
   import { TranslationService } from '@/service/TranslationService.ts';
   import { findBookstore, useBookstoresQuery } from '@/features/library/bookstores/queries/useBookstoresQueries';
@@ -353,44 +353,43 @@
 
   //--------------------------------------------------BOOKSTORE
   //
-  async function saveBookstore(name: string, url: string) {
-    if (name.length === 0 || url.length === 0) {
+  /** Nazwa wpisana w wyszukiwanie listy księgarń - wstępnie w oknie „Nowa księgarnia”. */
+  const addBookstoreName = ref('');
+  function openAddBookstore(name: string) {
+    addBookstoreName.value = name;
+    showAddBookstoreModal.value = true;
+  }
+
+  /** Z `BookstoreDialog` (nazwa wymagana, adres opcjonalny); nowa księgarnia od razu wybrana. */
+  async function saveBookstore(bookstore: Bookstore) {
+    try {
+      const created = await createBookstoreMutation.mutateAsync({ ...bookstore, id: 0 });
+      selectedBookstore.value = created;
+      userbook.value.idBookstore = created.id;
+      showAddBookstoreModal.value = false;
       toast.add({
-        severity: 'error',
-        summary: 'Error Message',
-        detail: 'Uzupełnij brakujące elementy',
+        severity: 'success',
+        summary: 'Potwierdzenie',
+        detail: 'Dodano księgarnię: ' + created.name,
         life: 3000,
       });
-    } else {
-      showAddBookstoreModal.value = false;
-      try {
-        await createBookstoreMutation.mutateAsync({ id: 0, name, url });
-        toast.add({
-          severity: 'success',
-          summary: 'Potwierdzenie',
-          detail: 'Dodano księgarnię: ' + name,
-          life: 3000,
-        });
-      } catch (reason) {
-        toast.add({
-          severity: 'error',
-          summary: (reason as AxiosError)?.message,
-          detail: 'Nie dodano księgarni: ' + name,
-          life: 5000,
-        });
-      }
+    } catch (reason) {
+      toast.add({
+        severity: 'error',
+        summary: 'Błąd',
+        detail: UtilsService.getApiErrorMessage(reason as AxiosError, 'Nie dodano księgarni: ' + bookstore.name),
+        life: 5000,
+      });
     }
   }
 </script>
 
 <template>
-  <AddDialog
+  <BookstoreDialog
     v-model:visible="showAddBookstoreModal"
-    msg="Dodaj księgarnię"
-    label1="Nazwa:"
-    label2="URL:"
+    :default-name="addBookstoreName"
+    :saving="createBookstoreMutation.isPending.value"
     @save="saveBookstore"
-    @cancel="showAddBookstoreModal = false"
   />
   <!-- Komputer: okno 640 px; telefon: pełny ekran ze strzałką ← i przyciskiem „Zapisz” na dole. -->
   <Dialog
@@ -466,7 +465,7 @@
       :loading-audiobook-availability="loadingAudiobookAvailability"
       :read-to-auto-filled="readToAutoFilled"
       @bookstore-change="userbook.idBookstore = selectedBookstore ? selectedBookstore.id : 0"
-      @add-bookstore="showAddBookstoreModal = true"
+      @add-bookstore="openAddBookstore"
     />
 
     <template #footer>
