@@ -24,6 +24,7 @@
     useCreateLoanMutation,
     useUpdateLoanMutation,
   } from '@/features/finance/loans/queries/useLoansMutations';
+  import { loanCostBreakdown } from '@/features/finance/loans/loanCost';
   import { useLoanProposalQuery } from '@/features/finance/loanProposals/queries/useLoanProposalsQueries';
   import {
     useAcceptLoanProposalMutation,
@@ -39,8 +40,8 @@
    * Formularz kredytu w czterech trybach: nowy (`Loan`, isEdit=false), edycja (isEdit=true), zamiana zakupów na kredyt
    * (`LoanFromPurchases`, `:purchaseIds`) i przegląd propozycji z e-maila (`LoanProposalReview`). Sekcje „Kredyt”
    * (nazwa, bank z „＋ Dodaj bank”, nr umowy, osoba) i „Kwoty i raty”; z prawej (telefon: pod polami) panel
-   * „Wyliczenia” liczony na bieżąco - suma rat, odsetki, prowizja, całkowity koszt, terminy rat. Wzór jak w
-   * harmonogramie (prowizja zapłacona osobno - patrz zadanie o prowizji kredytowanej). W edycji liczba rat, kwota
+   * „Wyliczenia” liczony na bieżąco - suma rat, odsetki, prowizja, całkowity koszt, terminy rat. Wzór wspólny
+   * z harmonogramem (`loanCostBreakdown` - prowizja w ratach albo zapłacona osobno). W edycji liczba rat, kwota
    * raty i pierwsza rata są zablokowane (harmonogram już istnieje). Telefon: meta `mobileFormPage`.
    */
   const route = useRoute();
@@ -68,6 +69,7 @@
     installmentAmount: 0,
     loanStatus: PaymentStatus.TO_PAY,
     loanCost: 0,
+    commissionFinanced: false,
     otherInfo: '',
     installmentList: [],
   });
@@ -205,11 +207,13 @@
 
   // ===== Wyliczenia =====
   const INSTALLMENT_PRESETS = [12, 24, 36, 48, 60];
-  const sumOfInstallments = computed(
-    () => (Number(loan.value.numberOfInstallments) || 0) * (Number(loan.value.installmentAmount) || 0)
-  );
-  const interest = computed(() => sumOfInstallments.value - (Number(loan.value.amount) || 0));
-  const totalCost = computed(() => interest.value + (Number(loan.value.loanCost) || 0));
+  const COMMISSION_MODES = [
+    { value: true, label: 'W ratach (doliczona do kredytu)' },
+    { value: false, label: 'Zapłacona osobno' },
+  ] as const;
+  const cost = computed(() => loanCostBreakdown(loan.value));
+  const sumOfInstallments = computed(() => cost.value.sumOfInstallments);
+  const commissionInInstallments = computed(() => loan.value.commissionFinanced && cost.value.commission > 0);
   const lastInstallmentDate = computed(() => {
     const first = loan.value.firstPaymentDate;
     const n = Number(loan.value.numberOfInstallments) || 0;
@@ -502,6 +506,9 @@
               <small v-else-if="isConvertMode && amountDiff !== 0" class="text-sm text-amber-700 dark:text-amber-300">
                 Różnica względem sumy zakupów: {{ UtilsService.formatCurrency(amountDiff) }}
               </small>
+              <small v-else class="text-xs text-surface-600 dark:text-surface-400">
+                całkowita kwota kredytu z umowy (wypłacona)
+              </small>
             </div>
             <div class="flex flex-col gap-1.5">
               <label :class="labelClass" for="loan-cost">Prowizja i opłaty</label>
@@ -514,6 +521,26 @@
                 class="w-full"
                 @focus="UtilsService.selectText"
               />
+            </div>
+            <div v-if="(Number(loan.loanCost) || 0) > 0" class="flex flex-col gap-1.5 sm:col-span-2">
+              <span id="loan-commission-mode" :class="labelClass">Prowizja jest</span>
+              <div role="radiogroup" aria-labelledby="loan-commission-mode" class="flex flex-wrap gap-1.5">
+                <button
+                  v-for="option in COMMISSION_MODES"
+                  :key="String(option.value)"
+                  type="button"
+                  role="radio"
+                  :aria-checked="loan.commissionFinanced === option.value"
+                  class="inline-flex min-h-9 items-center rounded-full border px-3.5 text-sm"
+                  :class="chipClass(loan.commissionFinanced === option.value)"
+                  @click="loan.commissionFinanced = option.value"
+                >
+                  {{ option.label }}
+                </button>
+              </div>
+              <small class="text-xs text-surface-600 dark:text-surface-400">
+                W ratach - gdy umowa mówi np. „kredyt … przeznaczony na opłacenie prowizji”.
+              </small>
             </div>
             <div class="flex flex-col gap-1.5">
               <label :class="labelClass" for="loan-installments">Liczba rat</label>
@@ -632,19 +659,30 @@
             <div class="flex justify-between gap-3">
               <dt class="text-surface-600 dark:text-surface-400">Odsetki</dt>
               <dd class="m-0 font-semibold tabular-nums text-red-600 dark:text-red-400">
-                {{ UtilsService.formatCurrency(interest) }}
+                {{ UtilsService.formatCurrency(cost.interest) }}
               </dd>
             </div>
             <div class="flex justify-between gap-3">
-              <dt class="text-surface-600 dark:text-surface-400">Prowizja i opłaty</dt>
+              <dt class="text-surface-600 dark:text-surface-400">
+                Prowizja i opłaty
+                <span v-if="cost.commission > 0" class="text-xs">
+                  · {{ commissionInInstallments ? 'w ratach' : 'osobno' }}
+                </span>
+              </dt>
               <dd class="m-0 font-semibold tabular-nums text-red-600 dark:text-red-400">
-                {{ UtilsService.formatCurrency(loan.loanCost) }}
+                {{ UtilsService.formatCurrency(cost.commission) }}
               </dd>
             </div>
             <div class="flex justify-between gap-3 border-t border-surface-200 pt-2 dark:border-surface-700">
               <dt class="font-semibold text-surface-800 dark:text-surface-100">Całkowity koszt</dt>
               <dd class="m-0 text-base font-bold tabular-nums text-red-600 dark:text-red-400">
-                {{ UtilsService.formatCurrency(totalCost) }}
+                {{ UtilsService.formatCurrency(cost.totalCost) }}
+              </dd>
+            </div>
+            <div class="flex justify-between gap-3">
+              <dt class="text-surface-600 dark:text-surface-400">Do zapłaty razem</dt>
+              <dd class="m-0 font-semibold tabular-nums text-surface-900 dark:text-surface-0">
+                {{ UtilsService.formatCurrency(cost.totalToPay) }}
               </dd>
             </div>
           </dl>

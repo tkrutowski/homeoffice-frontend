@@ -96,6 +96,7 @@ export function mapLoanProposalToLoanDraft(proposal: LoanProposal): Loan {
     installmentAmount: base?.installmentAmount ?? 0,
     loanStatus: PaymentStatus.TO_PAY,
     loanCost: base?.loanCost ?? 0,
+    commissionFinanced: base?.commissionFinanced ?? false,
     otherInfo: base?.otherInfo ?? '',
     installmentList: [],
   };
@@ -121,6 +122,7 @@ export function mapPurchasesDraftToLoanDraft(draft: LoanFromPurchasesDraft): Loa
     installmentAmount: 0,
     loanStatus: PaymentStatus.TO_PAY,
     loanCost: 0,
+    commissionFinanced: false,
     otherInfo: '',
     installmentList: [],
   };

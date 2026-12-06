@@ -55,6 +55,7 @@ export const mockLoan: Loan = {
   installmentAmount: 2100,
   loanStatus: PaymentStatus.TO_PAY,
   loanCost: 12000,
+  commissionFinanced: false,
   otherInfo: '',
   installmentList: [
     {

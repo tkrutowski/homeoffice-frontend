@@ -1,5 +1,6 @@
 import { UtilsService } from '@/service/UtilsService';
 import type { Loan, LoanInstallment } from '@/features/finance/loans/types';
+import { loanCostBreakdown } from '@/features/finance/loans/loanCost';
 import type { Fee, FeeInstallment } from '@/features/finance/fees/types';
 import { PaymentStatus, type Installment, type Payment } from '@/features/finance/payments/types';
 
@@ -60,6 +61,8 @@ const isValidDate = (date: Date | null | undefined): date is Date =>
 const startOfDay = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
 /** `formatCurrency` zwraca `undefined` dla braku wartości. */
 const money = (value: number) => UtilsService.formatCurrency(value) ?? '—';
+const signedMoney = (value: number) => `${value > 0 ? '+' : value < 0 ? '−' : ''}${money(Math.abs(value))}`;
+const round2 = (value: number) => Math.round(value * 100) / 100;
 const formatDate = (date: Date | null | undefined) => UtilsService.formatDateToString(date ?? undefined) || '—';
 
 function statusLabel(status: PaymentStatus): string {
@@ -137,11 +140,25 @@ export function scheduleFromLoan(loan: Loan, today: Date = new Date()): PaymentS
     loan.loanStatus === PaymentStatus.PAID,
     today
   );
-  const plannedInterest = loan.numberOfInstallments * loan.installmentAmount - loan.amount;
-  const realInterest = loan.installmentList
-    .filter(i => i.paymentStatus === PaymentStatus.PAID)
-    .reduce((sum, i) => sum + (i.installmentAmountPaid - i.installmentAmountToPay), 0);
-  const totalCost = loan.numberOfInstallments * loan.installmentAmount + loan.loanCost - loan.amount;
+  const cost = loanCostBreakdown(loan);
+  const financed = loan.commissionFinanced && cost.commission > 0;
+  // O ile zapłacone raty różnią się od harmonogramu (− mniej, + więcej) - to nie odsetki.
+  const paidDifference = round2(
+    built.items
+      .filter(item => item.state === 'paid' || item.state === 'late')
+      .reduce((sum, item) => sum + item.paid - item.toPay, 0)
+  );
+  // Koszt po wpłatach: zapłacone + pozostałe raty (+ prowizja osobno) − kwota kredytu.
+  const actualCost = built.paidSum + built.remainingSum + (financed ? 0 : cost.commission) - (Number(loan.amount) || 0);
+  const commissionValue =
+    cost.commission > 0 ? `${money(cost.commission)} · ${financed ? 'w ratach' : 'osobno'}` : 'brak';
+  const paymentRows: ScheduleInfoRow[] =
+    paidDifference !== 0
+      ? [
+          { label: 'Wpłaty a harmonogram', value: signedMoney(paidDifference) },
+          { label: 'Koszt po wpłatach', value: money(actualCost), tone: 'cost' },
+        ]
+      : [];
 
   return {
     kind: 'loan',
@@ -179,10 +196,11 @@ export function scheduleFromLoan(loan: Loan, today: Date = new Date()): PaymentS
       { label: 'Termin całkowitej spłaty', value: formatDate(built.endDate) },
       { label: 'Liczba rat', value: String(loan.numberOfInstallments ?? '—') },
       { label: 'Kwota raty', value: money(loan.installmentAmount) },
-      { label: 'Koszt kredytu (prowizja)', value: money(loan.loanCost), tone: 'cost' },
-      { label: 'Odsetki planowane', value: money(plannedInterest), tone: 'cost' },
-      { label: 'Odsetki rzeczywiste', value: money(realInterest), tone: 'cost' },
-      { label: 'Całkowity koszt kredytu', value: money(totalCost), tone: 'strong' },
+      { label: 'Prowizja', value: commissionValue, tone: cost.commission > 0 ? 'cost' : undefined },
+      { label: 'Odsetki wg harmonogramu', value: money(cost.interest), tone: 'cost' },
+      { label: 'Całkowity koszt kredytu', value: money(cost.totalCost), tone: 'strong' },
+      { label: 'Do zapłaty razem', value: money(cost.totalToPay) },
+      ...paymentRows,
       { label: 'Spłacono rat', value: `${built.paidCount} z ${loan.numberOfInstallments}` },
     ],
   };

@@ -16,6 +16,8 @@ export interface Loan {
   installmentAmount: number;
   loanStatus: PaymentStatus;
   loanCost: number; //prowizja itp
+  /** Prowizja doliczona do kredytu (spłacana w ratach) - inaczej zapłacona osobno. */
+  commissionFinanced: boolean;
   otherInfo: string;
   installmentList: LoanInstallment[];
 }
