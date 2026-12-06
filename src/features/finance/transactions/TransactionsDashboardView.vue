@@ -1,339 +1,389 @@
 <script setup lang="ts">
+  /**
+   * Transakcje - Analiza: okres (Miesiąc / 3 miesiące / Rok / Własny), filtry, kafelki (przychody i wydatki ze
+   * średnią miesięczną, bilans z % oszczędności, największa kategoria), wykres przychodów i wydatków, podział na
+   * kategorie (Wydatki / Przychody) i szczegóły klikniętej kategorii pod wykresami.
+   */
+  import { computed, onMounted, ref } from 'vue';
+  import Popover from 'primevue/popover';
   import TheMenuFinance from '@/features/finance/_shared/TheMenuFinance.vue';
   import MainPageShell from '@/components/layout/MainPageShell.vue';
-  import TransactionDashboardToolbar from '@/features/finance/transactions/TransactionDashboardToolbar.vue';
-  import TransactionFiltersPanel from '@/features/finance/transactions/TransactionFiltersPanel.vue';
-  import TransactionDashboardSummaryCards from '@/features/finance/transactions/TransactionDashboardSummaryCards.vue';
-  import TransactionBalanceChart from '@/features/finance/transactions/dashboard/TransactionBalanceChart.vue';
-  import TransactionChangesChart from '@/features/finance/transactions/dashboard/TransactionChangesChart.vue';
-  import TransactionCategoryBreakdownPanel from '@/features/finance/transactions/dashboard/TransactionCategoryBreakdownPanel.vue';
-  import TransactionCategoryDetailDialog from '@/features/finance/transactions/dashboard/TransactionCategoryDetailDialog.vue';
+  import TransactionsHeader from '@/features/finance/transactions/TransactionsHeader.vue';
+  import TransactionFilterBar from '@/features/finance/transactions/TransactionFilterBar.vue';
+  import TransactionRow from '@/features/finance/transactions/TransactionRow.vue';
+  import TransactionActions from '@/features/finance/transactions/TransactionActions.vue';
   import AddEditTransactionDialog from '@/features/finance/transactions/AddEditTransactionDialog.vue';
+  import TransactionFlowChart from '@/features/finance/transactions/dashboard/TransactionFlowChart.vue';
   import { UtilsService } from '@/service/UtilsService';
-  import { useBankTransactionsDashboard } from '@/features/finance/transactions/useBankTransactionsDashboard';
   import { useUsersStore } from '@/stores/users';
-  import type { BankTransaction, TransactionCategoryType } from '@/features/finance/transactions/types';
-  import type { CategoryBreakdownItem } from '@/features/finance/transactions/dashboardTypes';
-  import { onMounted, ref, watch } from 'vue';
-  import Popover from 'primevue/popover';
-  import { ptDatePickerField } from '@/config/formFieldPt';
+  import { useMediaQuery } from '@/composables/useMediaQuery';
+  import { useBankTransactionsDashboard } from '@/features/finance/transactions/useBankTransactionsDashboard';
+  import type { BankTransaction } from '@/features/finance/transactions/types';
+  import type { PeriodMode } from '@/features/finance/transactions/dashboardTypes';
 
   const usersStore = useUsersStore();
+  const isMd = useMediaQuery('(min-width: 768px)');
 
   const {
+    filters,
     periodMode,
-    periodLabel,
+    customRange,
     chartGranularity,
-    noteFilter,
-    selectedCategoryIds,
-    selectedLabelIds,
-    selectedUsers,
-    amountRange,
-    amountBounds,
-    isAdmin,
-    peopleOptions,
+    periodLabel,
+    monthsInPeriod,
+    savingsPercent,
+    loadingTransactions,
     summaryIncome,
     summaryExpenses,
     summaryNetChange,
-    currentBalance,
-    balanceSeries,
-    loadingBalance,
-    loadingTransactions,
-    categories,
-    labels,
-    loadingCategories,
-    loadingLabels,
-    incomeBreakdown,
+    flowChartData,
+    breakdownType,
+    breakdown,
+    breakdownTotal,
     expenseBreakdown,
-    changesChartData,
-    filteredTransactions,
-    dateFrom,
-    dateTo,
-    loadPeriod,
-    resetFilters,
-    initCategoryFilter,
-    initLabelFilter,
+    selectedCategory,
+    selectedBuckets,
+    selectedTopFirms,
+    selectedDays,
+    selectedTransactions,
     initPeopleFilter,
+    selectCategory,
     prevPeriod,
     nextPeriod,
-    setMonthFromDate,
-    setYearFromDate,
-    setCustomRangeFromDates,
-    customRange,
-    anchorDate,
+    setCustomRange,
   } = useBankTransactionsDashboard();
 
-  const showAddDialog = ref(false);
+  const actions = ref<InstanceType<typeof TransactionActions> | null>(null);
+  const showDialog = ref(false);
   const editTransaction = ref<BankTransaction | null>(null);
-  const showCategoryDetailDialog = ref(false);
-  const selectedCategoryDetail = ref<CategoryBreakdownItem | null>(null);
-  const selectedCategoryType = ref<TransactionCategoryType>('EXPENSE');
-  const periodPickerRef = ref<InstanceType<typeof Popover> | null>(null);
-  const monthPickerDate = ref<Date>(new Date());
-  const yearPickerDate = ref<Date>(new Date());
-  const rangePickerDates = ref<Date[]>([]);
-
-  // Collapsible panels state
-  const panelsOpen = ref({
-    filters: true,
-    summary: true,
-  });
-
-  // Load state from localStorage
-  function loadPanelsState() {
-    const stored = localStorage.getItem('transactionDashboardPanelsState');
-    if (stored) {
-      try {
-        const state = JSON.parse(stored);
-        panelsOpen.value = { ...panelsOpen.value, ...state };
-      } catch {
-        // Ignore parse errors, use defaults
-      }
-    }
-  }
-
-  // Save state to localStorage
-  function savePanelsState() {
-    localStorage.setItem('transactionDashboardPanelsState', JSON.stringify(panelsOpen.value));
-  }
-
-  // Toggle panel visibility
-  function togglePanel(panel: 'filters' | 'summary') {
-    panelsOpen.value[panel] = !panelsOpen.value[panel];
-    savePanelsState();
-  }
+  const rangePopover = ref<InstanceType<typeof Popover> | null>(null);
+  const showSelectedList = ref(false);
+  const SELECTED_LIST_LIMIT = 30;
 
   UtilsService.getTypesForFinance();
 
   onMounted(async () => {
-    loadPanelsState();
     await Promise.all([
       usersStore.userNames.length === 0 ? usersStore.getUserNamesFromDb() : Promise.resolve(),
       usersStore.loggedUserName ? Promise.resolve() : usersStore.getLoggedUserNameFromDb(),
     ]);
     initPeopleFilter();
-    monthPickerDate.value = anchorDate.value;
-    yearPickerDate.value = anchorDate.value;
-    if (customRange.value) {
-      rangePickerDates.value = [...customRange.value];
-    }
-    await loadPeriod();
   });
 
-  watch(
-    categories,
-    cats => {
-      if (cats.length > 0 && selectedCategoryIds.value.length === 0) {
-        initCategoryFilter(cats);
-      }
-    },
-    { immediate: true }
-  );
+  const PERIODS: { label: string; value: PeriodMode }[] = [
+    { label: 'Miesiąc', value: 'month' },
+    { label: '3 miesiące', value: 'quarter' },
+    { label: 'Rok', value: 'year' },
+    { label: 'Własny…', value: 'custom' },
+  ];
 
-  watch(
-    labels,
-    labs => {
-      if (labs.length > 0 && selectedLabelIds.value.length === 0) {
-        initLabelFilter(labs);
-      }
-    },
-    { immediate: true }
-  );
-
-  function openAddDialog() {
-    editTransaction.value = null;
-    showAddDialog.value = true;
+  function choosePeriod(mode: PeriodMode, event: Event) {
+    periodMode.value = mode;
+    if (mode === 'custom') rangePopover.value?.toggle(event);
   }
 
-  function onDialogSaved() {
-    void loadPeriod();
-  }
-
-  function onCategoryClick(item: CategoryBreakdownItem, type: TransactionCategoryType) {
-    selectedCategoryDetail.value = item;
-    selectedCategoryType.value = type;
-    showCategoryDetailDialog.value = true;
-  }
-
-  function onCategoryDetailEdit(tx: BankTransaction) {
-    editTransaction.value = tx;
-    showAddDialog.value = true;
-  }
-
-  function onResetFilters() {
-    resetFilters();
-  }
-
-  function onCalendarClick(event: Event) {
-    monthPickerDate.value = anchorDate.value;
-    yearPickerDate.value = anchorDate.value;
-    if (customRange.value) {
-      rangePickerDates.value = [...customRange.value];
+  function onRangePicked(value: Date | Date[] | (Date | null)[] | null | undefined) {
+    if (Array.isArray(value) && value[0] && value[1]) {
+      setCustomRange(value);
+      rangePopover.value?.hide();
     }
-    periodPickerRef.value?.toggle(event);
   }
 
-  function applyPeriodPicker() {
-    if (periodMode.value === 'month') {
-      setMonthFromDate(monthPickerDate.value);
-    } else if (periodMode.value === 'year') {
-      setYearFromDate(yearPickerDate.value);
-    } else {
-      setCustomRangeFromDates(rangePickerDates.value);
-    }
-    periodPickerRef.value?.hide();
+  function openEdit(t: BankTransaction) {
+    editTransaction.value = t;
+    showDialog.value = true;
   }
 
-  function onCategoryIdsUpdate(ids: number[]) {
-    selectedCategoryIds.value = ids;
+  function onCategoryClick(categoryId: number | null) {
+    showSelectedList.value = false;
+    selectCategory(categoryId);
   }
 
-  function onLabelIdsUpdate(ids: number[]) {
-    selectedLabelIds.value = ids;
-  }
+  const money = (n: number) => UtilsService.formatCurrency(Math.abs(n)) ?? '';
+  const signedMoney = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${money(n)}`;
+  const percentOf = (part: number, total: number) => (total > 0 ? Math.round((part / total) * 100) : 0);
+  const transactionsLabel = (n: number) =>
+    n === 1
+      ? '1 transakcja'
+      : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)
+        ? `${n} transakcje`
+        : `${n} transakcji`;
 
-  function onUsersUpdate(users: typeof selectedUsers.value) {
-    selectedUsers.value = users;
-  }
+  const topExpense = computed(() => expenseBreakdown.value[0] ?? null);
+  const showAverages = computed(() => periodMode.value !== 'month');
 
-  watch(showAddDialog, v => {
-    if (!v) editTransaction.value = null;
+  const selectedMax = computed(() => Math.max(1, ...selectedBuckets.value.amounts));
+  const visibleSelectedDays = computed(() => {
+    if (showSelectedList.value) return selectedDays.value;
+    let count = 0;
+    return selectedDays.value.filter(day => {
+      if (count >= SELECTED_LIST_LIMIT) return false;
+      count += day.items.length;
+      return true;
+    });
   });
+
+  const pillClass = (active: boolean) =>
+    active
+      ? 'border-primary bg-primary/10 font-semibold text-primary'
+      : 'border-surface-300 text-surface-700 hover:border-surface-400 dark:border-surface-600 dark:text-surface-300 dark:hover:border-surface-500';
+
+  const cardClass =
+    'flex min-w-0 flex-col gap-3 rounded-2xl border border-surface-200 bg-surface-0 p-4 dark:border-surface-700 dark:bg-surface-900';
+  const tileClass =
+    'flex min-w-0 flex-col gap-1 rounded-2xl border border-surface-200 bg-surface-0 p-4 dark:border-surface-700 dark:bg-surface-900';
+  const tileLabelClass = 'text-sm font-medium text-surface-600 dark:text-surface-400';
+  const tileValueClass = 'truncate text-xl font-bold tabular-nums md:text-2xl';
+  const tileHintClass = 'text-xs text-surface-600 dark:text-surface-400';
 </script>
 
 <template>
   <AddEditTransactionDialog
-    v-model:visible="showAddDialog"
+    v-model:visible="showDialog"
     :edit-transaction="editTransaction"
-    @saved="onDialogSaved"
+    @update:visible="v => !v && (editTransaction = null)"
   />
+  <TransactionActions ref="actions" @edit="openEdit" />
 
-  <TransactionCategoryDetailDialog
-    v-model:visible="showCategoryDetailDialog"
-    :category="selectedCategoryDetail"
-    :type="selectedCategoryType"
-    :period-label="periodLabel"
-    :date-from="dateFrom"
-    :date-to="dateTo"
-    :transactions="filteredTransactions"
-    @edit="onCategoryDetailEdit"
-  />
-
-  <Popover ref="periodPickerRef" class="border border-surface-200 dark:border-surface-700">
-    <div class="flex flex-col gap-3 p-2">
-      <DatePicker
-        v-if="periodMode === 'month'"
-        v-model="monthPickerDate"
-        view="month"
-        date-format="mm/yy"
-        :pt="ptDatePickerField"
-      />
-      <DatePicker
-        v-else-if="periodMode === 'year'"
-        v-model="yearPickerDate"
-        view="year"
-        date-format="yy"
-        :pt="ptDatePickerField"
-      />
-      <DatePicker
-        v-else
-        v-model="rangePickerDates"
-        selection-mode="range"
-        date-format="dd/mm/yy"
-        :pt="ptDatePickerField"
-      />
-      <Button label="Zastosuj" size="small" @click="applyPeriodPicker" />
-    </div>
+  <Popover ref="rangePopover">
+    <DatePicker :model-value="customRange" selection-mode="range" inline @update:model-value="onRangePicked" />
   </Popover>
 
-  <MainPageShell :scroll-default-slot="false">
+  <MainPageShell>
     <template #top>
       <TheMenuFinance />
     </template>
 
-    <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-      <TransactionDashboardToolbar
-        v-model:period-mode="periodMode"
-        :period-label="periodLabel"
-        :loading="loadingTransactions"
-        :filters-open="panelsOpen.filters"
-        :summary-open="panelsOpen.summary"
-        @prev-period="prevPeriod"
-        @next-period="nextPeriod"
-        @add-click="openAddDialog"
-        @calendar-click="onCalendarClick"
-        @transactions-saved="onDialogSaved"
-        @toggle-filters="togglePanel('filters')"
-        @toggle-summary="togglePanel('summary')"
-      />
-
-      <!-- Filtry - Collapsible Section -->
-      <div v-if="panelsOpen.filters" class="shrink-0">
-        <TransactionFiltersPanel
-          :categories="categories"
-          :selected-category-ids="selectedCategoryIds"
-          :labels="labels"
-          :selected-label-ids="selectedLabelIds"
-          :people-options="peopleOptions"
-          :selected-users="selectedUsers"
-          :is-admin="isAdmin"
-          :note-filter="noteFilter"
-          :amount-range="amountRange"
-          :amount-min="amountBounds.min"
-          :amount-max="amountBounds.max"
-          :loading-categories="loadingCategories"
-          :loading-labels="loadingLabels"
-          :loading-users="usersStore.loadingUserNames || usersStore.loadingLoggedUserName"
-          @update:selected-category-ids="onCategoryIdsUpdate"
-          @update:selected-label-ids="onLabelIdsUpdate"
-          @update:selected-users="onUsersUpdate"
-          @update:note-filter="noteFilter = $event"
-          @update:amount-range="amountRange = $event"
-          @reset="onResetFilters"
-        />
-      </div>
-
-      <!-- Podsumowanie - Collapsible Section -->
-      <div v-if="panelsOpen.summary" class="shrink-0">
-        <TransactionDashboardSummaryCards
-          :current-balance="currentBalance"
-          :net-change="summaryNetChange"
-          :expenses="summaryExpenses"
-          :income="summaryIncome"
-          :loading-balance="loadingBalance"
-        />
-      </div>
-
-      <div class="mx-6 min-h-0 flex-1 basis-0 overflow-y-auto overflow-x-hidden py-4">
-        <div v-if="loadingTransactions" class="flex justify-center py-10">
-          <ProgressSpinner />
+    <div class="mx-auto flex w-full max-w-7xl flex-col gap-4 px-4 pb-28 pt-5 md:px-6 md:py-6">
+      <TransactionsHeader active="analysis">
+        <div role="group" aria-label="Okres" class="flex w-full gap-1.5 overflow-x-auto md:w-auto">
+          <button
+            v-for="p in PERIODS"
+            :key="p.value"
+            type="button"
+            class="inline-flex min-h-9 shrink-0 items-center rounded-full border px-3.5 text-sm transition-colors"
+            :class="pillClass(periodMode === p.value)"
+            :aria-pressed="periodMode === p.value"
+            @click="choosePeriod(p.value, $event)"
+          >
+            {{ p.label }}
+          </button>
         </div>
-        <div v-else class="grid min-h-0 grid-cols-1 gap-4 lg:grid-cols-2">
-          <TransactionBalanceChart
-            v-model:granularity="chartGranularity"
-            :series="balanceSeries"
-            :period-label="periodLabel"
-            :loading="loadingBalance"
-          />
-          <TransactionChangesChart
-            v-model:granularity="chartGranularity"
-            :data="changesChartData"
-            :period-label="periodLabel"
-          />
-          <TransactionCategoryBreakdownPanel
-            type="INCOME"
-            :breakdown="incomeBreakdown"
-            :period-label="periodLabel"
-            @category-click="onCategoryClick($event, 'INCOME')"
-          />
-          <TransactionCategoryBreakdownPanel
-            type="EXPENSE"
-            :breakdown="expenseBreakdown"
-            :period-label="periodLabel"
-            @category-click="onCategoryClick($event, 'EXPENSE')"
-          />
+      </TransactionsHeader>
+
+      <!-- Okres -->
+      <div
+        class="flex items-center justify-between rounded-xl border border-surface-200 bg-surface-0 p-0.5 md:w-fit md:gap-2 dark:border-surface-700 dark:bg-surface-900"
+      >
+        <Button icon="pi pi-chevron-left" text class="h-10 w-10" aria-label="Poprzedni okres" @click="prevPeriod" />
+        <span class="min-w-40 text-center font-bold text-surface-900 dark:text-surface-0">{{ periodLabel }}</span>
+        <Button icon="pi pi-chevron-right" text class="h-10 w-10" aria-label="Następny okres" @click="nextPeriod" />
+      </div>
+
+      <TransactionFilterBar :filters="filters" :compact="!isMd" :show-search="false" />
+
+      <!-- Kafelki -->
+      <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div :class="tileClass">
+          <span :class="tileLabelClass">Przychody</span>
+          <span :class="tileValueClass" class="text-emerald-700 dark:text-emerald-400"
+            >+{{ money(summaryIncome) }}</span
+          >
+          <span v-if="showAverages" :class="tileHintClass">
+            średnio {{ money(summaryIncome / monthsInPeriod) }} / mies.
+          </span>
+        </div>
+        <div :class="tileClass">
+          <span :class="tileLabelClass">Wydatki</span>
+          <span :class="tileValueClass" class="text-red-600 dark:text-red-400">−{{ money(summaryExpenses) }}</span>
+          <span v-if="showAverages" :class="tileHintClass">
+            średnio {{ money(summaryExpenses / monthsInPeriod) }} / mies.
+          </span>
+        </div>
+        <div :class="tileClass">
+          <span :class="tileLabelClass">Bilans</span>
+          <span
+            :class="[
+              tileValueClass,
+              summaryNetChange >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-600 dark:text-red-400',
+            ]"
+          >
+            {{ signedMoney(summaryNetChange) }}
+          </span>
+          <span v-if="savingsPercent !== null" :class="tileHintClass" title="Bilans ÷ przychody">
+            oszczędności {{ savingsPercent }}%
+          </span>
+        </div>
+        <div :class="tileClass">
+          <span :class="tileLabelClass">Największa kategoria</span>
+          <span :class="tileValueClass" class="text-surface-900 dark:text-surface-0">
+            {{ topExpense?.categoryName ?? '—' }}
+          </span>
+          <span v-if="topExpense" :class="tileHintClass">
+            {{ money(topExpense.total) }} · {{ percentOf(topExpense.total, summaryExpenses) }}% wydatków
+          </span>
         </div>
       </div>
+
+      <div class="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <TransactionFlowChart
+          v-model:granularity="chartGranularity"
+          :data="flowChartData"
+          :loading="loadingTransactions"
+        />
+
+        <!-- Kategorie -->
+        <section :class="cardClass">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="m-0 text-base font-bold text-surface-900 dark:text-surface-0">
+              {{ breakdownType === 'EXPENSE' ? 'Wydatki' : 'Przychody' }} wg kategorii
+            </h2>
+            <SelectButton
+              v-model="breakdownType"
+              :options="[
+                { label: 'Wydatki', value: 'EXPENSE' },
+                { label: 'Przychody', value: 'INCOME' },
+              ]"
+              option-label="label"
+              option-value="value"
+              :allow-empty="false"
+              size="small"
+            />
+          </div>
+          <div v-if="loadingTransactions" class="flex flex-col gap-2">
+            <Skeleton v-for="n in 6" :key="n" height="2.25rem" />
+          </div>
+          <p v-else-if="breakdown.length === 0" class="m-0 text-sm text-surface-600 dark:text-surface-400">
+            Brak transakcji w wybranym okresie.
+          </p>
+          <ul v-else class="m-0 flex max-h-96 list-none flex-col gap-1 overflow-y-auto p-0">
+            <li v-for="c in breakdown" :key="c.categoryId ?? 'none'">
+              <button
+                type="button"
+                class="flex w-full flex-col gap-1 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-surface-100 dark:hover:bg-surface-800"
+                :class="selectedCategory?.categoryId === c.categoryId ? 'bg-primary/10 dark:bg-primary/15' : ''"
+                :aria-pressed="selectedCategory?.categoryId === c.categoryId"
+                @click="onCategoryClick(c.categoryId)"
+              >
+                <span class="flex w-full items-center justify-between gap-2 text-sm">
+                  <span class="flex min-w-0 items-center gap-2 text-surface-800 dark:text-surface-200">
+                    <span class="h-2.5 w-2.5 shrink-0 rounded-full" :style="{ backgroundColor: c.color }" />
+                    <span class="truncate">{{ c.categoryName }}</span>
+                  </span>
+                  <span class="shrink-0 tabular-nums text-surface-600 dark:text-surface-400">
+                    <b class="text-surface-900 dark:text-surface-0">{{ money(c.total) }}</b>
+                    · {{ percentOf(c.total, breakdownTotal) }}%
+                  </span>
+                </span>
+                <span
+                  aria-hidden="true"
+                  class="h-1.5 w-full overflow-hidden rounded-full bg-surface-100 dark:bg-surface-800"
+                >
+                  <span
+                    class="block h-full rounded-full"
+                    :style="{ width: `${percentOf(c.total, breakdown[0].total)}%`, backgroundColor: c.color }"
+                  />
+                </span>
+              </button>
+            </li>
+          </ul>
+          <p v-if="breakdown.length > 0" class="m-0 text-xs text-surface-600 dark:text-surface-400">
+            Kliknij kategorię, żeby zobaczyć szczegóły pod wykresami.
+          </p>
+        </section>
+      </div>
+
+      <!-- Szczegóły kategorii -->
+      <section v-if="selectedCategory" :class="cardClass" aria-live="polite">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="m-0 flex items-center gap-2 text-base font-bold text-surface-900 dark:text-surface-0">
+            <span class="h-3 w-3 rounded-full" :style="{ backgroundColor: selectedCategory.color }" />
+            {{ selectedCategory.categoryName }} · {{ periodLabel }}
+          </h2>
+          <span class="flex items-center gap-2 text-sm text-surface-600 dark:text-surface-400">
+            {{ transactionsLabel(selectedCategory.count) }} ·
+            <b class="tabular-nums text-surface-900 dark:text-surface-0">{{ money(selectedCategory.total) }}</b>
+            <Button
+              icon="pi pi-times"
+              text
+              rounded
+              size="small"
+              aria-label="Zamknij szczegóły"
+              @click="selectCategory(selectedCategory.categoryId)"
+            />
+          </span>
+        </div>
+
+        <div class="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+          <div class="flex flex-col gap-1.5">
+            <span class="text-xs font-semibold text-surface-600 dark:text-surface-400">W czasie</span>
+            <div class="flex h-24 items-end gap-1" role="img" :aria-label="`${selectedCategory.categoryName} w czasie`">
+              <span
+                v-for="(amount, i) in selectedBuckets.amounts"
+                :key="i"
+                class="min-w-0 flex-1 rounded-t"
+                :style="{
+                  height: `${Math.max(amount > 0 ? 4 : 0, (amount / selectedMax) * 100)}%`,
+                  backgroundColor: selectedCategory.color,
+                }"
+                :title="`${selectedBuckets.labels[i]}: ${money(amount)}`"
+              />
+            </div>
+            <div class="flex justify-between text-xs text-surface-500 dark:text-surface-400">
+              <span>{{ selectedBuckets.labels[0] }}</span>
+              <span>{{ selectedBuckets.labels[selectedBuckets.labels.length - 1] }}</span>
+            </div>
+          </div>
+          <div class="flex flex-col gap-1.5">
+            <span class="text-xs font-semibold text-surface-600 dark:text-surface-400">Najczęstsze firmy</span>
+            <ul class="m-0 flex list-none flex-col gap-1 p-0 text-sm">
+              <li v-for="f in selectedTopFirms" :key="f.name" class="flex justify-between gap-2">
+                <span class="truncate text-surface-800 dark:text-surface-200">{{ f.name }}</span>
+                <span class="shrink-0 tabular-nums text-surface-600 dark:text-surface-400">
+                  {{ money(f.sum) }} · {{ f.percent }}%
+                </span>
+              </li>
+            </ul>
+          </div>
+        </div>
+
+        <div
+          class="flex flex-col gap-3 md:gap-0 md:overflow-hidden md:rounded-xl md:border md:border-surface-200 md:dark:border-surface-700"
+        >
+          <section v-for="day in visibleSelectedDays" :key="day.date" class="flex flex-col gap-1.5 md:gap-0">
+            <div
+              class="flex items-baseline justify-between px-1 text-sm md:border-b md:border-surface-100 md:bg-surface-50 md:px-4 md:py-2 md:dark:border-surface-800 md:dark:bg-surface-800/50"
+            >
+              <span class="font-bold text-surface-900 dark:text-surface-0">{{ day.label }}</span>
+              <span class="tabular-nums text-surface-600 dark:text-surface-400">{{ signedMoney(day.sum) }}</span>
+            </div>
+            <ul
+              class="m-0 list-none overflow-hidden rounded-xl border border-surface-200 p-0 md:rounded-none md:border-0 dark:border-surface-700"
+            >
+              <li
+                v-for="t in day.items"
+                :key="t.id"
+                class="border-t border-surface-100 first:border-t-0 dark:border-surface-800"
+              >
+                <TransactionRow
+                  :transaction="t"
+                  :compact="!isMd"
+                  @edit="openEdit"
+                  @menu="(e, tx) => actions?.openMenu(e, tx)"
+                />
+              </li>
+            </ul>
+          </section>
+        </div>
+        <Button
+          v-if="!showSelectedList && selectedTransactions.length > SELECTED_LIST_LIMIT"
+          :label="`Pokaż wszystkie (${selectedTransactions.length})`"
+          text
+          size="small"
+          class="self-center"
+          @click="showSelectedList = true"
+        />
+      </section>
     </div>
   </MainPageShell>
 </template>

@@ -3,104 +3,138 @@ import moment from 'moment';
 import {
   getTransactionCategoryType,
   parseTransactionAmount,
+  signedTransactionAmount,
   useBankTransactionFilters,
 } from '@/features/finance/transactions/useBankTransactionFilters';
 import type { TransactionCategoryType } from '@/features/finance/transactions/types';
 import type {
-  BalanceGranularity,
   CategoryBreakdownItem,
-  ChangesBucketData,
   ChartGranularity,
+  FlowBucketData,
   PeriodMode,
 } from '@/features/finance/transactions/dashboardTypes';
 import { TRANSACTION_CATEGORY_DEFAULT_COLOR } from '@/config/transactionCategoryColors';
 import { UtilsService } from '@/service/UtilsService';
+import { useFirmsStore } from '@/stores/firms';
 import {
   bucketKey,
   bucketLabel,
   enumerateBuckets,
+  filterTransactionsByCategory,
+  groupTransactionsByDay,
 } from '@/features/finance/transactions/transactionDashboardAggregation';
 import { useTransactionsBetweenQuery } from '@/features/finance/transactions/queries/useTransactionsQueries';
-import { fetchBalanceSeries, fetchCurrentBalance } from '@/features/finance/transactions/api/transactionsApi';
 import { resolveTransactionCategory } from '@/features/finance/transactions/transactionEnrichment';
 
-function monthStart(d: Date): Date {
-  return moment(d).startOf('month').toDate();
-}
+const DEFAULT_GRANULARITY: Record<Exclude<PeriodMode, 'custom'>, ChartGranularity> = {
+  month: 'day',
+  quarter: 'week',
+  year: 'month',
+};
 
-function yearStart(d: Date): Date {
-  return moment(d).startOf('year').toDate();
-}
+const monthFormat = new Intl.DateTimeFormat('pl-PL', { month: 'long', year: 'numeric' });
+const shortMonthFormat = new Intl.DateTimeFormat('pl-PL', { month: 'short', year: 'numeric' });
+const dayFormat = new Intl.DateTimeFormat('pl-PL', { day: 'numeric', month: 'short', year: 'numeric' });
 
-function toChartGranularity(g: ChartGranularity): BalanceGranularity {
-  if (g === 'day') return 'DAY';
-  if (g === 'week') return 'WEEK';
-  return 'MONTH';
-}
+const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
+/**
+ * Analiza transakcji: okres (miesiąc / 3 miesiące do wybranego miesiąca / rok / własny zakres), filtry,
+ * przychody i wydatki w czasie (z bilansem narastająco), podział na kategorie i szczegóły wybranej kategorii.
+ * Wszystko liczone w przeglądarce z `GET /bank-transaction/between`.
+ */
 export function useBankTransactionsDashboard() {
-  const periodMode = ref<PeriodMode>('month');
-  const anchorDate = ref(monthStart(new Date()));
-  const customRange = ref<[Date, Date] | null>(null);
-  const chartGranularity = ref<ChartGranularity>('month');
-  const periodReady = ref(false);
+  const firmStore = useFirmsStore();
 
-  const currentBalance = ref<number | null>(null);
-  const balanceSeries = ref<{ date: string; balance: number }[]>([]);
-  const loadingBalance = ref(false);
+  const periodMode = ref<PeriodMode>('month');
+  const anchorDate = ref(moment().startOf('month').toDate());
+  const customRange = ref<[Date, Date]>([moment().startOf('month').toDate(), moment().endOf('day').toDate()]);
+  const chartGranularity = ref<ChartGranularity>('day');
 
   const dateFrom = computed(() => {
-    if (periodMode.value === 'month') {
-      return moment(anchorDate.value).startOf('month').format('YYYY-MM-DD');
-    }
-    if (periodMode.value === 'year') {
-      return moment(anchorDate.value).startOf('year').format('YYYY-MM-DD');
-    }
-    const range = customRange.value;
-    if (range?.[0]) return moment(range[0]).format('YYYY-MM-DD');
-    return moment().startOf('month').format('YYYY-MM-DD');
+    const anchor = moment(anchorDate.value);
+    if (periodMode.value === 'month') return anchor.startOf('month').format('YYYY-MM-DD');
+    if (periodMode.value === 'quarter') return anchor.subtract(2, 'month').startOf('month').format('YYYY-MM-DD');
+    if (periodMode.value === 'year') return anchor.startOf('year').format('YYYY-MM-DD');
+    return moment(customRange.value[0]).format('YYYY-MM-DD');
   });
 
   const dateTo = computed(() => {
-    if (periodMode.value === 'month') {
-      return moment(anchorDate.value).endOf('month').format('YYYY-MM-DD');
-    }
-    if (periodMode.value === 'year') {
-      return moment(anchorDate.value).endOf('year').format('YYYY-MM-DD');
-    }
-    const range = customRange.value;
-    if (range?.[1]) return moment(range[1]).format('YYYY-MM-DD');
-    return moment().endOf('month').format('YYYY-MM-DD');
+    const anchor = moment(anchorDate.value);
+    if (periodMode.value === 'year') return anchor.endOf('year').format('YYYY-MM-DD');
+    if (periodMode.value === 'custom') return moment(customRange.value[1]).format('YYYY-MM-DD');
+    return anchor.endOf('month').format('YYYY-MM-DD');
   });
 
-  const transactionsQuery = useTransactionsBetweenQuery(dateFrom, dateTo, periodReady);
+  const transactionsQuery = useTransactionsBetweenQuery(dateFrom, dateTo);
   const rawTransactions = computed(() => transactionsQuery.data.value ?? []);
-  const loadingTransactions = computed(() => transactionsQuery.isFetching.value);
+  const loadingTransactions = computed(() => transactionsQuery.isPending.value);
+
   const filters = useBankTransactionFilters(rawTransactions);
+  const categories = filters.categories;
 
   const periodLabel = computed(() => {
-    const fmt = new Intl.DateTimeFormat('pl-PL', { day: 'numeric', month: 'short', year: 'numeric' });
-    const from = moment(dateFrom.value).toDate();
-    const to = moment(dateTo.value).toDate();
-    return `${fmt.format(from)} – ${fmt.format(to)}`;
+    const anchor = anchorDate.value;
+    if (periodMode.value === 'month') return capitalize(monthFormat.format(anchor));
+    if (periodMode.value === 'year') return `Rok ${moment(anchor).year()}`;
+    if (periodMode.value === 'quarter') {
+      const from = moment(anchor).subtract(2, 'month').toDate();
+      return `${shortMonthFormat.format(from)} – ${shortMonthFormat.format(anchor)}`;
+    }
+    return `${dayFormat.format(customRange.value[0])} – ${dayFormat.format(customRange.value[1])}`;
   });
 
-  const incomeBreakdown = computed(() => buildCategoryBreakdown('INCOME'));
-  const expenseBreakdown = computed(() => buildCategoryBreakdown('EXPENSE'));
+  /** Liczba miesięcy okresu (do średniej miesięcznej). */
+  const monthsInPeriod = computed(() => {
+    if (periodMode.value === 'month') return 1;
+    if (periodMode.value === 'quarter') return 3;
+    if (periodMode.value === 'year') return 12;
+    const days = moment(dateTo.value).diff(moment(dateFrom.value), 'days') + 1;
+    return Math.max(1, days / 30.4);
+  });
 
-  const changesChartData = computed(() => buildChangesByBucket(chartGranularity.value));
+  const savingsPercent = computed(() =>
+    filters.summaryIncome.value > 0
+      ? Math.round((filters.summaryNetChange.value / filters.summaryIncome.value) * 100)
+      : null
+  );
+
+  // --- Wykres: przychody i wydatki w czasie + bilans narastająco ---
+
+  const flowChartData = computed<FlowBucketData>(() => {
+    const granularity = chartGranularity.value;
+    const keys = enumerateBuckets(dateFrom.value, dateTo.value, granularity);
+    const income = new Map<string, number>(keys.map(k => [k, 0]));
+    const expenses = new Map<string, number>(keys.map(k => [k, 0]));
+    for (const t of filters.filteredTransactions.value) {
+      const key = bucketKey(t.transactionDate, granularity);
+      if (!income.has(key)) continue;
+      const amount = parseTransactionAmount(t.amount);
+      const type = getTransactionCategoryType(t, categories.value);
+      if (type === 'INCOME') income.set(key, income.get(key)! + amount);
+      else if (type === 'EXPENSE') expenses.set(key, expenses.get(key)! + amount);
+    }
+    let running = 0;
+    const cumulative = keys.map(k => (running += income.get(k)! - expenses.get(k)!));
+    return {
+      labels: keys.map(k => bucketLabel(k, granularity)),
+      income: keys.map(k => income.get(k)!),
+      expenses: keys.map(k => expenses.get(k)!),
+      cumulative,
+    };
+  });
+
+  // --- Kategorie ---
+
+  const breakdownType = ref<TransactionCategoryType>('EXPENSE');
 
   function buildCategoryBreakdown(type: TransactionCategoryType): CategoryBreakdownItem[] {
     const map = new Map<string, CategoryBreakdownItem>();
-
     for (const t of filters.filteredTransactions.value) {
-      if (getTransactionCategoryType(t, filters.categories.value) !== type) continue;
-
-      const cat = resolveTransactionCategory(t.transactionCategory, filters.categories.value);
-      const key = cat ? String(cat.id) : '__uncategorized__';
-      const name = cat?.name ?? 'Bez kategorii';
+      if (getTransactionCategoryType(t, categories.value) !== type) continue;
+      const cat = resolveTransactionCategory(t.transactionCategory, categories.value);
+      const key = cat ? String(cat.id) : '__none__';
       const amount = parseTransactionAmount(t.amount);
-
       const existing = map.get(key);
       if (existing) {
         existing.count += 1;
@@ -108,7 +142,7 @@ export function useBankTransactionsDashboard() {
       } else {
         map.set(key, {
           categoryId: cat?.id ?? null,
-          categoryName: name,
+          categoryName: cat?.name ?? 'Bez kategorii',
           count: 1,
           total: amount,
           color: UtilsService.normalizeHexColor(cat?.color) ?? TRANSACTION_CATEGORY_DEFAULT_COLOR,
@@ -116,138 +150,104 @@ export function useBankTransactionsDashboard() {
         });
       }
     }
-
     return [...map.values()].sort((a, b) => b.total - a.total);
   }
 
-  function buildChangesByBucket(granularity: ChartGranularity): ChangesBucketData {
+  const expenseBreakdown = computed(() => buildCategoryBreakdown('EXPENSE'));
+  const incomeBreakdown = computed(() => buildCategoryBreakdown('INCOME'));
+  const breakdown = computed(() =>
+    breakdownType.value === 'EXPENSE' ? expenseBreakdown.value : incomeBreakdown.value
+  );
+  const breakdownTotal = computed(() => breakdown.value.reduce((s, c) => s + c.total, 0));
+
+  // --- Szczegóły wybranej kategorii (pod wykresami) ---
+
+  /** `undefined` = nic nie wybrano, `null` = „Bez kategorii”. */
+  const selectedCategoryId = ref<number | null | undefined>(undefined);
+
+  const selectedCategory = computed(() =>
+    selectedCategoryId.value === undefined
+      ? null
+      : (breakdown.value.find(c => c.categoryId === selectedCategoryId.value) ?? null)
+  );
+
+  const selectedTransactions = computed(() => {
+    if (!selectedCategory.value) return [];
+    return filterTransactionsByCategory(filters.filteredTransactions.value, selectedCategory.value.categoryId).filter(
+      t => getTransactionCategoryType(t, categories.value) === breakdownType.value
+    );
+  });
+
+  const selectedBuckets = computed(() => {
+    const granularity = chartGranularity.value;
     const keys = enumerateBuckets(dateFrom.value, dateTo.value, granularity);
-    const incomeMap = new Map<string, number>();
-    const expenseMap = new Map<string, number>();
-
-    for (const key of keys) {
-      incomeMap.set(key, 0);
-      expenseMap.set(key, 0);
-    }
-
-    for (const t of filters.filteredTransactions.value) {
+    const sums = new Map<string, number>(keys.map(k => [k, 0]));
+    for (const t of selectedTransactions.value) {
       const key = bucketKey(t.transactionDate, granularity);
-      if (!incomeMap.has(key)) continue;
-      const type = getTransactionCategoryType(t, filters.categories.value);
-      const amount = parseTransactionAmount(t.amount);
-      if (type === 'INCOME') incomeMap.set(key, (incomeMap.get(key) ?? 0) + amount);
-      else if (type === 'EXPENSE') expenseMap.set(key, (expenseMap.get(key) ?? 0) + amount);
+      if (sums.has(key)) sums.set(key, sums.get(key)! + parseTransactionAmount(t.amount));
     }
+    return { labels: keys.map(k => bucketLabel(k, granularity)), amounts: keys.map(k => sums.get(k)!) };
+  });
 
-    return {
-      labels: keys.map(k => bucketLabel(k, granularity)),
-      income: keys.map(k => incomeMap.get(k) ?? 0),
-      expenses: keys.map(k => expenseMap.get(k) ?? 0),
-    };
-  }
-
-  async function loadPeriod() {
-    periodReady.value = true;
-    await transactionsQuery.refetch();
-    filters.initAmountRange();
-    await loadBalanceData();
-  }
-
-  async function loadBalanceData() {
-    loadingBalance.value = true;
-    try {
-      const filterParams = filters.buildBalanceFilterParams();
-      const [balance, series] = await Promise.all([
-        fetchCurrentBalance({ dateTo: dateTo.value, ...filterParams }),
-        fetchBalanceSeries({
-          dateFrom: dateFrom.value,
-          dateTo: dateTo.value,
-          granularity: toChartGranularity(chartGranularity.value),
-          ...filterParams,
-        }),
-      ]);
-      currentBalance.value = balance;
-      balanceSeries.value = series;
-    } finally {
-      loadingBalance.value = false;
+  const selectedTopFirms = computed(() => {
+    const map = new Map<number, number>();
+    for (const t of selectedTransactions.value) {
+      map.set(t.idFirm, (map.get(t.idFirm) ?? 0) + parseTransactionAmount(t.amount));
     }
+    const total = selectedCategory.value?.total ?? 0;
+    return [...map.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 5)
+      .map(([idFirm, sum]) => ({
+        name: firmStore.getFirm(idFirm)?.name ?? 'Brak firmy',
+        sum,
+        percent: total > 0 ? Math.round((sum / total) * 100) : 0,
+      }));
+  });
+
+  const selectedDays = computed(() =>
+    groupTransactionsByDay(selectedTransactions.value, t => signedTransactionAmount(t, categories.value))
+  );
+
+  function selectCategory(categoryId: number | null) {
+    selectedCategoryId.value = selectedCategoryId.value === categoryId ? undefined : categoryId;
   }
 
-  function prevPeriod() {
-    if (periodMode.value === 'month') {
-      anchorDate.value = moment(anchorDate.value).subtract(1, 'month').startOf('month').toDate();
-    } else if (periodMode.value === 'year') {
-      anchorDate.value = moment(anchorDate.value).subtract(1, 'year').startOf('year').toDate();
-    } else if (customRange.value) {
+  // --- Okres ---
+
+  function shiftPeriod(direction: 1 | -1) {
+    const anchor = moment(anchorDate.value);
+    if (periodMode.value === 'month') anchorDate.value = anchor.add(direction, 'month').toDate();
+    else if (periodMode.value === 'quarter') anchorDate.value = anchor.add(direction * 3, 'month').toDate();
+    else if (periodMode.value === 'year') anchorDate.value = anchor.add(direction, 'year').toDate();
+    else {
       const [from, to] = customRange.value;
       const days = moment(to).diff(moment(from), 'days') + 1;
-      customRange.value = [moment(from).subtract(days, 'days').toDate(), moment(to).subtract(days, 'days').toDate()];
+      customRange.value = [
+        moment(from)
+          .add(direction * days, 'days')
+          .toDate(),
+        moment(to)
+          .add(direction * days, 'days')
+          .toDate(),
+      ];
     }
   }
 
-  function nextPeriod() {
-    if (periodMode.value === 'month') {
-      anchorDate.value = moment(anchorDate.value).add(1, 'month').startOf('month').toDate();
-    } else if (periodMode.value === 'year') {
-      anchorDate.value = moment(anchorDate.value).add(1, 'year').startOf('year').toDate();
-    } else if (customRange.value) {
-      const [from, to] = customRange.value;
-      const days = moment(to).diff(moment(from), 'days') + 1;
-      customRange.value = [moment(from).add(days, 'days').toDate(), moment(to).add(days, 'days').toDate()];
-    }
-  }
-
-  function setMonthFromDate(d: Date) {
-    anchorDate.value = monthStart(d);
-  }
-
-  function setYearFromDate(d: Date) {
-    anchorDate.value = yearStart(d);
-  }
-
-  function setCustomRangeFromDates(dates: Date[]) {
-    if (dates.length >= 2 && dates[0] && dates[1]) {
-      customRange.value = [dates[0], dates[1]];
-    }
-  }
-
-  function initCustomRange() {
-    if (!customRange.value) {
-      customRange.value = [moment().startOf('month').toDate(), moment().endOf('month').toDate()];
-    }
+  function setCustomRange(dates: (Date | null)[] | null | undefined) {
+    if (dates?.[0] && dates[1]) customRange.value = [dates[0], dates[1]];
   }
 
   watch(periodMode, mode => {
-    filters.amountRangeInitialized.value = false;
-    if (mode === 'custom') initCustomRange();
-    if (mode === 'month') anchorDate.value = monthStart(anchorDate.value);
-    if (mode === 'year') anchorDate.value = yearStart(anchorDate.value);
+    if (mode !== 'custom') chartGranularity.value = DEFAULT_GRANULARITY[mode];
+    else chartGranularity.value = moment(dateTo.value).diff(moment(dateFrom.value), 'days') > 62 ? 'month' : 'day';
   });
 
-  watch([periodMode, anchorDate, customRange], () => {
-    filters.amountRangeInitialized.value = false;
-    void loadPeriod();
-  });
-
-  watch(chartGranularity, () => {
-    void loadBalanceData();
-  });
-
-  watch(
-    [
-      filters.noteFilter,
-      filters.selectedCategoryIds,
-      filters.selectedLabelIds,
-      filters.selectedUsers,
-      filters.amountRange,
-    ],
-    () => {
-      void loadBalanceData();
-    },
-    { deep: true }
-  );
+  watch(breakdownType, () => (selectedCategoryId.value = undefined));
 
   return {
+    ...filters,
+    filters,
     periodMode,
     anchorDate,
     customRange,
@@ -255,21 +255,22 @@ export function useBankTransactionsDashboard() {
     dateFrom,
     dateTo,
     periodLabel,
-    currentBalance,
-    balanceSeries,
-    loadingBalance,
+    monthsInPeriod,
+    savingsPercent,
     loadingTransactions,
-    incomeBreakdown,
+    flowChartData,
+    breakdownType,
+    breakdown,
+    breakdownTotal,
     expenseBreakdown,
-    changesChartData,
-    ...filters,
-    loadPeriod,
-    loadBalanceData,
-    prevPeriod,
-    nextPeriod,
-    setMonthFromDate,
-    setYearFromDate,
-    setCustomRangeFromDates,
-    initCustomRange,
+    selectedCategory,
+    selectedTransactions,
+    selectedBuckets,
+    selectedTopFirms,
+    selectedDays,
+    selectCategory,
+    prevPeriod: () => shiftPeriod(-1),
+    nextPeriod: () => shiftPeriod(1),
+    setCustomRange,
   };
 }

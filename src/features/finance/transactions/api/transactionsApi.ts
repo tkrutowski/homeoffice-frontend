@@ -7,11 +7,6 @@ import type {
   TransactionCategoryDto,
   TransactionLabelDto,
 } from '@/features/finance/transactions/types';
-import type {
-  BalanceQueryParams,
-  BalanceSeriesPoint,
-  BalanceSeriesQueryParams,
-} from '@/features/finance/transactions/dashboardTypes';
 import { enrichTransactions, sortCategories } from '@/features/finance/transactions/transactionEnrichment';
 import { queryClient } from '@/config/queryClient';
 import { financeKeys } from '@/features/finance/_shared/queryKeys';
@@ -95,14 +90,4 @@ export async function updateTransaction(
 
 export async function deleteTransaction(id: number): Promise<void> {
   await httpCommon.delete(`/v1/finance/bank-transaction/${id}`);
-}
-
-/** Stub – podmienić URL gdy backend będzie gotowy. */
-export async function fetchCurrentBalance(_params: BalanceQueryParams): Promise<number | null> {
-  return null;
-}
-
-/** Stub – podmienić URL gdy backend będzie gotowy. */
-export async function fetchBalanceSeries(_params: BalanceSeriesQueryParams): Promise<BalanceSeriesPoint[]> {
-  return [];
 }

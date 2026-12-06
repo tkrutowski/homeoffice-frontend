@@ -9,16 +9,16 @@ export function bucketKey(date: string, granularity: ChartGranularity): string {
   return m.startOf('month').format('YYYY-MM');
 }
 
+const shortDay = new Intl.DateTimeFormat('pl-PL', { day: 'numeric', month: 'short' });
+const shortMonth = new Intl.DateTimeFormat('pl-PL', { month: 'short', year: 'numeric' });
+
 export function bucketLabel(key: string, granularity: ChartGranularity): string {
-  if (granularity === 'month') {
-    return moment(key, 'YYYY-MM').format('MMM YYYY');
-  }
+  if (granularity === 'month') return shortMonth.format(moment(key, 'YYYY-MM').toDate());
   const m = moment(key);
   if (granularity === 'week') {
-    const end = m.clone().endOf('isoWeek');
-    return `${m.format('D MMM')} – ${end.format('D MMM')}`;
+    return `${shortDay.format(m.toDate())} – ${shortDay.format(m.clone().endOf('isoWeek').toDate())}`;
   }
-  return m.format('D MMM');
+  return shortDay.format(m.toDate());
 }
 
 export function enumerateBuckets(dateFrom: string, dateTo: string, granularity: ChartGranularity): string[] {
@@ -52,37 +52,38 @@ export function filterTransactionsByCategory(
   });
 }
 
-export function groupTransactionsByDate(transactions: BankTransaction[]): { date: string; items: BankTransaction[] }[] {
-  const map = new Map<string, BankTransaction[]>();
-  for (const t of transactions) {
-    const key = t.transactionDate;
-    const arr = map.get(key);
-    if (arr) arr.push(t);
-    else map.set(key, [t]);
-  }
-  const sortedKeys = [...map.keys()].sort((a, b) => b.localeCompare(a));
-  return sortedKeys.map(key => ({ date: key, items: map.get(key)! }));
+export interface TransactionDay {
+  date: string;
+  /** np. „Sobota, 5 grudnia” */
+  label: string;
+  /** Suma dnia ze znakiem (przychody − wydatki). */
+  sum: number;
+  items: BankTransaction[];
 }
 
-export function buildAmountsByBucket(
+const dayFormat = new Intl.DateTimeFormat('pl-PL', { weekday: 'long', day: 'numeric', month: 'long' });
+
+/** Transakcje pogrupowane po dniu, najnowsze na górze. */
+export function groupTransactionsByDay(
   transactions: BankTransaction[],
-  dateFrom: string,
-  dateTo: string,
-  granularity: ChartGranularity,
-  getAmount: (t: BankTransaction) => number
-): { labels: string[]; amounts: number[] } {
-  const keys = enumerateBuckets(dateFrom, dateTo, granularity);
-  const amountMap = new Map<string, number>();
-  for (const key of keys) amountMap.set(key, 0);
-
+  signedAmount: (t: BankTransaction) => number
+): TransactionDay[] {
+  const map = new Map<string, BankTransaction[]>();
   for (const t of transactions) {
-    const key = bucketKey(t.transactionDate, granularity);
-    if (!amountMap.has(key)) continue;
-    amountMap.set(key, (amountMap.get(key) ?? 0) + getAmount(t));
+    const arr = map.get(t.transactionDate);
+    if (arr) arr.push(t);
+    else map.set(t.transactionDate, [t]);
   }
-
-  return {
-    labels: keys.map(k => bucketLabel(k, granularity)),
-    amounts: keys.map(k => amountMap.get(k) ?? 0),
-  };
+  return [...map.keys()]
+    .sort((a, b) => b.localeCompare(a))
+    .map(date => {
+      const items = map.get(date)!;
+      const label = dayFormat.format(moment(date).toDate());
+      return {
+        date,
+        label: label.charAt(0).toUpperCase() + label.slice(1),
+        sum: items.reduce((s, t) => s + signedAmount(t), 0),
+        items,
+      };
+    });
 }

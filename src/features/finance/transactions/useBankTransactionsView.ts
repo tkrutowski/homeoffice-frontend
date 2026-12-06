@@ -1,128 +1,84 @@
 import { computed, ref, watch } from 'vue';
 import moment from 'moment';
 import { useUsersStore } from '@/stores/users';
-import type { BankTransaction } from '@/features/finance/transactions/types';
-import { useBankTransactionFilters } from '@/features/finance/transactions/useBankTransactionFilters';
+import {
+  signedTransactionAmount,
+  useBankTransactionFilters,
+} from '@/features/finance/transactions/useBankTransactionFilters';
 import { fetchPurchasesSumBetween } from '@/features/finance/purchases/api/purchasesApi';
 import { useTransactionsBetweenQuery } from '@/features/finance/transactions/queries/useTransactionsQueries';
+import { groupTransactionsByDay } from '@/features/finance/transactions/transactionDashboardAggregation';
 
-function monthStart(d: Date): Date {
-  return moment(d).startOf('month').toDate();
-}
+const monthFormat = new Intl.DateTimeFormat('pl-PL', { month: 'long', year: 'numeric' });
 
-function monthEnd(d: Date): string {
-  return moment(d).endOf('month').format('YYYY-MM-DD');
-}
-
-function monthStartStr(d: Date): string {
-  return moment(d).startOf('month').format('YYYY-MM-DD');
-}
-
+/** Lista transakcji jednego miesiąca: zapytanie, filtry, dni, suma zakupów kartami. */
 export function useBankTransactionsView() {
   const usersStore = useUsersStore();
 
-  const selectedMonth = ref(monthStart(new Date()));
+  const selectedMonth = ref(moment().startOf('month').toDate());
   const purchasesCardSum = ref(0);
   const loadingPurchasesSum = ref(false);
-  const monthReady = ref(false);
 
-  const dateFrom = computed(() => monthStartStr(selectedMonth.value));
-  const dateTo = computed(() => monthEnd(selectedMonth.value));
+  const dateFrom = computed(() => moment(selectedMonth.value).startOf('month').format('YYYY-MM-DD'));
+  const dateTo = computed(() => moment(selectedMonth.value).endOf('month').format('YYYY-MM-DD'));
 
-  const transactionsQuery = useTransactionsBetweenQuery(dateFrom, dateTo, monthReady);
-
+  const transactionsQuery = useTransactionsBetweenQuery(dateFrom, dateTo);
   const rawMonthTransactions = computed(() => transactionsQuery.data.value ?? []);
-  const loadingTransactions = computed(() => transactionsQuery.isFetching.value);
+  const loadingTransactions = computed(() => transactionsQuery.isPending.value);
 
   const filters = useBankTransactionFilters(rawMonthTransactions);
 
   const monthLabel = computed(() => {
-    const fmt = new Intl.DateTimeFormat('pl-PL', { day: 'numeric', month: 'short', year: 'numeric' });
-    const from = moment(selectedMonth.value).startOf('month').toDate();
-    const to = moment(selectedMonth.value).endOf('month').toDate();
-    return `${fmt.format(from)} – ${fmt.format(to)}`;
+    const label = monthFormat.format(selectedMonth.value);
+    return label.charAt(0).toUpperCase() + label.slice(1);
   });
 
-  const filteredByDate = computed(() => {
-    const map = new Map<string, BankTransaction[]>();
-    for (const t of filters.filteredTransactions.value) {
-      const key = t.transactionDate;
-      const arr = map.get(key);
-      if (arr) arr.push(t);
-      else map.set(key, [t]);
-    }
-    const sortedKeys = [...map.keys()].sort((a, b) => b.localeCompare(a));
-    return sortedKeys.map(key => ({ date: key, items: map.get(key)! }));
-  });
+  const days = computed(() =>
+    groupTransactionsByDay(filters.filteredTransactions.value, t =>
+      signedTransactionAmount(t, filters.categories.value)
+    )
+  );
 
   async function loadPurchasesSum() {
     loadingPurchasesSum.value = true;
     try {
-      const userIds = filters.selectedUsers.value.map(u => u.id);
+      const userIds = filters.selectedUserIds.value;
       purchasesCardSum.value = await fetchPurchasesSumBetween(
         dateFrom.value,
         dateTo.value,
-        filters.isAdmin.value && userIds.length === usersStore.userNames.length ? undefined : userIds
+        filters.isAdmin.value && (userIds.length === 0 || userIds.length === usersStore.userNames.length)
+          ? undefined
+          : userIds
       );
+    } catch {
+      purchasesCardSum.value = 0;
     } finally {
       loadingPurchasesSum.value = false;
     }
   }
 
-  async function loadMonth() {
-    monthReady.value = true;
-    await transactionsQuery.refetch();
-    filters.initAmountRange();
-    await loadPurchasesSum();
-  }
-
-  function prevMonth() {
-    selectedMonth.value = moment(selectedMonth.value).subtract(1, 'month').startOf('month').toDate();
-  }
-
-  function nextMonth() {
-    selectedMonth.value = moment(selectedMonth.value).add(1, 'month').startOf('month').toDate();
+  function shiftMonth(delta: number) {
+    selectedMonth.value = moment(selectedMonth.value).add(delta, 'month').startOf('month').toDate();
   }
 
   function setMonthFromDate(d: Date) {
-    selectedMonth.value = monthStart(d);
+    selectedMonth.value = moment(d).startOf('month').toDate();
   }
 
-  watch(selectedMonth, () => {
-    filters.amountRangeInitialized.value = false;
-    void loadMonth();
-  });
-
-  watch(
-    () => transactionsQuery.data.value,
-    data => {
-      if (data && !filters.amountRangeInitialized.value) {
-        filters.initAmountRange();
-      }
-    }
-  );
-
-  watch(
-    filters.selectedUsers,
-    () => {
-      void loadPurchasesSum();
-    },
-    { deep: true }
-  );
+  watch([selectedMonth, filters.selectedUserIds], () => void loadPurchasesSum(), { deep: true });
 
   return {
-    selectedMonth,
-    dateFrom,
-    dateTo,
-    monthLabel,
-    loadingTransactions,
     ...filters,
-    filteredByDate,
+    filters,
+    selectedMonth,
+    monthLabel,
+    days,
+    loadingTransactions,
     purchasesCardSum,
     loadingPurchasesSum,
-    loadMonth,
-    prevMonth,
-    nextMonth,
+    loadPurchasesSum,
+    prevMonth: () => shiftMonth(-1),
+    nextMonth: () => shiftMonth(1),
     setMonthFromDate,
   };
 }

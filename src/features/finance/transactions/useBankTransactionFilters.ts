@@ -1,19 +1,26 @@
 import { computed, ref, type Ref } from 'vue';
 import { useUsersStore } from '@/stores/users';
 import { useAuthorizationStore } from '@/stores/authorization';
+import { useFirmsStore } from '@/stores/firms';
 import type {
   BankTransaction,
   TransactionCategoryDto,
   TransactionCategoryType,
-  TransactionLabelDto,
 } from '@/features/finance/transactions/types';
 import { UtilsService } from '@/service/UtilsService';
-import type { UserName } from '@/types/User';
 import {
   useTransactionCategoriesQuery,
   useTransactionLabelsQuery,
 } from '@/features/finance/transactions/queries/useTransactionsQueries';
 import { resolveTransactionCategory } from '@/features/finance/transactions/transactionEnrichment';
+
+export type TransactionFlowFilter = 'ALL' | 'EXPENSE' | 'INCOME';
+
+export const TRANSACTION_FLOW_FILTERS: { label: string; value: TransactionFlowFilter }[] = [
+  { label: 'Wszystkie', value: 'ALL' },
+  { label: 'Wydatki', value: 'EXPENSE' },
+  { label: 'Przychody', value: 'INCOME' },
+];
 
 export function parseTransactionAmount(amount: string | number): number {
   return Math.abs(Number(amount));
@@ -27,21 +34,33 @@ export function getTransactionCategoryType(
   return category?.type ?? UtilsService.inferCategoryTypeFromTransactionType(t.transactionType);
 }
 
+/** Kwota ze znakiem: przychód dodatni, wydatek ujemny. */
+export function signedTransactionAmount(t: BankTransaction, categories: TransactionCategoryDto[]): number {
+  const amount = parseTransactionAmount(t.amount);
+  return getTransactionCategoryType(t, categories) === 'INCOME' ? amount : -amount;
+}
+
+/**
+ * Filtry Transakcji (Lista i Analiza). Pusta lista kategorii / etykiet / osób = bez filtra.
+ * Osoby: domyślnie zalogowany; inne osoby może wybrać tylko administrator.
+ */
 export function useBankTransactionFilters(rawTransactions: Ref<BankTransaction[]>) {
   const categoriesQuery = useTransactionCategoriesQuery();
   const labelsQuery = useTransactionLabelsQuery();
   const usersStore = useUsersStore();
   const authStore = useAuthorizationStore();
+  const firmStore = useFirmsStore();
 
   const categories = computed(() => categoriesQuery.data.value ?? []);
   const labels = computed(() => labelsQuery.data.value ?? []);
 
-  const noteFilter = ref('');
+  const search = ref('');
+  const flow = ref<TransactionFlowFilter>('ALL');
   const selectedCategoryIds = ref<number[]>([]);
   const selectedLabelIds = ref<number[]>([]);
-  const selectedUsers = ref<UserName[]>([]);
-  const amountRange = ref<[number, number]>([0, 0]);
-  const amountRangeInitialized = ref(false);
+  const selectedUserIds = ref<number[]>([]);
+  const amountMin = ref<number | null>(null);
+  const amountMax = ref<number | null>(null);
 
   const isAdmin = computed(() => authStore.hasAccessAdmin);
 
@@ -51,157 +70,120 @@ export function useBankTransactionFilters(rawTransactions: Ref<BankTransaction[]
     return logged ? [logged] : [];
   });
 
-  const allCategoriesSelected = computed(() => {
-    const all = categories.value.map(c => c.id);
-    return selectedCategoryIds.value.length === all.length && all.length > 0;
-  });
-
-  const amountBounds = computed(() => {
-    const amounts = rawTransactions.value.map(t => parseTransactionAmount(t.amount));
-    if (amounts.length === 0) return { min: 0, max: 0 };
-    return { min: Math.min(...amounts), max: Math.max(...amounts) };
-  });
-
-  function initCategoryFilter(cats: TransactionCategoryDto[]) {
-    selectedCategoryIds.value = cats.map(c => c.id);
-  }
-
-  function initLabelFilter(labelList?: TransactionLabelDto[]) {
-    const all = labelList ?? labels.value;
-    selectedLabelIds.value = all.map(l => l.id);
-  }
+  const defaultUserIds = computed(() => (usersStore.loggedUserName ? [usersStore.loggedUserName.id] : []));
 
   function initPeopleFilter() {
-    const logged = usersStore.loggedUserName;
-    selectedUsers.value = logged ? [logged] : [];
+    selectedUserIds.value = [...defaultUserIds.value];
   }
 
-  function initAmountRange() {
-    const { min, max } = amountBounds.value;
-    amountRange.value = min === max ? [min, min] : [min, max];
-    amountRangeInitialized.value = true;
-  }
+  const peopleChanged = computed(() => {
+    const a = [...selectedUserIds.value].sort();
+    const b = [...defaultUserIds.value].sort();
+    return a.length !== b.length || a.some((id, i) => id !== b[i]);
+  });
+
+  /** Liczba aktywnych filtrów (bez wyszukiwania). */
+  const activeFilterCount = computed(
+    () =>
+      (flow.value !== 'ALL' ? 1 : 0) +
+      (selectedCategoryIds.value.length > 0 ? 1 : 0) +
+      (selectedLabelIds.value.length > 0 ? 1 : 0) +
+      (amountMin.value !== null || amountMax.value !== null ? 1 : 0) +
+      (isAdmin.value && peopleChanged.value ? 1 : 0)
+  );
 
   function resetFilters() {
-    initCategoryFilter(categories.value);
-    initLabelFilter();
+    search.value = '';
+    flow.value = 'ALL';
+    selectedCategoryIds.value = [];
+    selectedLabelIds.value = [];
+    amountMin.value = null;
+    amountMax.value = null;
     initPeopleFilter();
-    noteFilter.value = '';
-    initAmountRange();
   }
 
-  const filteredTransactions = computed(() => {
-    let list = [...rawTransactions.value];
-    const catIds = selectedCategoryIds.value;
-    const allCats = categories.value.map(c => c.id);
+  /** Kategorie do wyboru w filtrze - przy wybranym rodzaju tylko ten rodzaj. */
+  const categoryOptions = computed(() =>
+    flow.value === 'ALL' ? categories.value : categories.value.filter(c => (c.type ?? 'EXPENSE') === flow.value)
+  );
 
-    if (catIds.length > 0 && catIds.length < allCats.length) {
+  const filteredTransactions = computed(() => {
+    let list = rawTransactions.value;
+
+    if (flow.value !== 'ALL') {
+      list = list.filter(t => getTransactionCategoryType(t, categories.value) === flow.value);
+    }
+
+    const catIds = selectedCategoryIds.value;
+    if (catIds.length > 0) {
       list = list.filter(t => t.transactionCategory && catIds.includes(t.transactionCategory.id));
     }
 
-    const userIds = selectedUsers.value.map(u => u.id);
-    const allUserIds = usersStore.userNames.map(u => u.id);
-    if (userIds.length > 0 && userIds.length < allUserIds.length) {
+    const userIds = selectedUserIds.value;
+    if (userIds.length > 0) {
       list = list.filter(t => userIds.includes(t.idUser));
     }
 
-    const note = noteFilter.value.trim().toLowerCase();
-    if (note) {
-      list = list.filter(t => (t.description ?? '').toLowerCase().includes(note));
-    }
-
     const labelIds = selectedLabelIds.value;
-    const allLabels = labels.value.map(l => l.id);
-    if (labelIds.length > 0 && labelIds.length < allLabels.length) {
+    if (labelIds.length > 0) {
       list = list.filter(t => t.transactionLabel?.some(l => labelIds.includes(l.id)));
     }
 
-    if (amountRangeInitialized.value) {
-      const [min, max] = amountRange.value;
+    const text = search.value.trim().toLowerCase();
+    if (text) {
+      list = list.filter(
+        t =>
+          (t.description ?? '').toLowerCase().includes(text) ||
+          (firmStore.getFirm(t.idFirm)?.name ?? '').toLowerCase().includes(text)
+      );
+    }
+
+    const min = amountMin.value;
+    const max = amountMax.value;
+    if (min !== null || max !== null) {
       list = list.filter(t => {
         const a = parseTransactionAmount(t.amount);
-        return a >= min && a <= max;
+        return (min === null || a >= min) && (max === null || a <= max);
       });
     }
 
     return list;
   });
 
-  const summaryIncome = computed(() =>
-    filteredTransactions.value
-      .filter(t => getTransactionCategoryType(t, categories.value) === 'INCOME')
-      .reduce((s, t) => s + parseTransactionAmount(t.amount), 0)
-  );
-
-  const summaryExpenses = computed(() =>
-    filteredTransactions.value
-      .filter(t => getTransactionCategoryType(t, categories.value) === 'EXPENSE')
-      .reduce((s, t) => s + parseTransactionAmount(t.amount), 0)
-  );
-
-  const summaryNetChange = computed(() => summaryIncome.value - summaryExpenses.value);
-
-  function buildBalanceFilterParams() {
-    const catIds = selectedCategoryIds.value;
-    const allCats = categories.value.map(c => c.id);
-    const labelIds = selectedLabelIds.value;
-    const allLabels = labels.value.map(l => l.id);
-    const userIds = selectedUsers.value.map(u => u.id);
-    const allUserIds = usersStore.userNames.map(u => u.id);
-    const note = noteFilter.value.trim();
-
-    const params: {
-      categoryIds?: number[];
-      labelIds?: number[];
-      userIds?: number[];
-      note?: string;
-      amountMin?: number;
-      amountMax?: number;
-    } = {};
-
-    if (catIds.length > 0 && catIds.length < allCats.length) {
-      params.categoryIds = catIds;
-    }
-    if (labelIds.length > 0 && labelIds.length < allLabels.length) {
-      params.labelIds = labelIds;
-    }
-    if (userIds.length > 0 && userIds.length < allUserIds.length) {
-      params.userIds = userIds;
-    }
-    if (note) params.note = note;
-    if (amountRangeInitialized.value) {
-      const [min, max] = amountRange.value;
-      params.amountMin = min;
-      params.amountMax = max;
-    }
-
-    return params;
+  function sumOf(type: TransactionCategoryType) {
+    return filteredTransactions.value
+      .filter(t => getTransactionCategoryType(t, categories.value) === type)
+      .reduce((s, t) => s + parseTransactionAmount(t.amount), 0);
   }
+
+  const summaryIncome = computed(() => sumOf('INCOME'));
+  const summaryExpenses = computed(() => sumOf('EXPENSE'));
+  const summaryNetChange = computed(() => summaryIncome.value - summaryExpenses.value);
 
   return {
     categories,
     labels,
+    categoryOptions,
     loadingCategories: computed(() => categoriesQuery.isFetching.value),
     loadingLabels: computed(() => labelsQuery.isFetching.value),
-    noteFilter,
+    search,
+    flow,
     selectedCategoryIds,
     selectedLabelIds,
-    selectedUsers,
-    amountRange,
-    amountRangeInitialized,
-    amountBounds,
+    selectedUserIds,
+    amountMin,
+    amountMax,
     isAdmin,
     peopleOptions,
-    allCategoriesSelected,
+    activeFilterCount,
+    peopleChanged,
     filteredTransactions,
     summaryIncome,
     summaryExpenses,
     summaryNetChange,
-    initCategoryFilter,
-    initLabelFilter,
     initPeopleFilter,
-    initAmountRange,
     resetFilters,
-    buildBalanceFilterParams,
   };
 }
+
+export type BankTransactionFilters = ReturnType<typeof useBankTransactionFilters>;

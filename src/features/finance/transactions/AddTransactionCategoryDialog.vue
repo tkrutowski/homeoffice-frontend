@@ -14,6 +14,8 @@
   } from '@/features/finance/transactions/types';
 
   const visible = defineModel<boolean>('visible', { default: false });
+  /** Rodzaj nowej kategorii przy otwarciu (np. wybrany w oknie transakcji). */
+  const props = defineProps<{ defaultType?: TransactionCategoryType }>();
 
   const emit = defineEmits<{
     save: [payload: TransactionCategoryCreatePayload];
@@ -41,6 +43,7 @@
 
   watch(visible, v => {
     if (!v) resetForm();
+    else if (props.defaultType) type.value = props.defaultType;
   });
 
   function isValid() {
