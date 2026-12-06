@@ -57,6 +57,12 @@ export const mockLoan: Loan = {
   loanCost: 12000,
   commissionFinanced: false,
   otherInfo: '',
+  interestRate: 7.25,
+  interestRateType: 'VARIABLE',
+  rrso: null,
+  disbursementDate: null,
+  insuranceCost: null,
+  scheduleSource: 'CALCULATED',
   installmentList: [
     {
       idLoanInstallment: 1,

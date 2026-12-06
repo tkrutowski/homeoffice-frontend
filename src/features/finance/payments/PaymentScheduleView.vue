@@ -20,12 +20,14 @@
   } from '@/features/finance/payments/paymentSchedule';
   import PayInstallmentDialog from '@/features/finance/payments/PayInstallmentDialog.vue';
   import PaymentStatusConfirm from '@/features/finance/payments/PaymentStatusConfirm.vue';
+  import LoanScheduleUpdateDialog from '@/features/finance/loans/LoanScheduleUpdateDialog.vue';
 
   /**
    * Harmonogram rat jednego kredytu albo opłaty (trasy `PaymentLoan` / `PaymentFee`, prop `kind`). U góry postęp
    * i następna rata z „Zapłać”, niżej harmonogram (filtr Do zapłaty / Spłacone / Wszystkie) oraz podsumowanie
    * i informacje. Wpłaty przez `PayInstallmentDialog` (zapłać / edytuj / usuń), status całości - `PaymentStatusConfirm`.
-   * Telefon: własny nagłówek „←” (meta `mobileFormPage`).
+   * Telefon: własny nagłówek „←” (meta `mobileFormPage`). Kredyt z harmonogramem z banku: kolumny Kapitał / Odsetki /
+   * Saldo po (telefon: druga linijka), kafelek „Kapitał do spłaty”; „Zaktualizuj harmonogram” (`LoanScheduleUpdateDialog`).
    */
   const props = defineProps<{ kind: ScheduleKind; id: number }>();
 
@@ -99,7 +101,7 @@
 
   function measure() {
     if (!sideColumn.value || !listHeader.value) return;
-    const rowHeight = (list.value?.querySelector('li') as HTMLElement | null)?.offsetHeight || 53;
+    const rowHeight = (list.value?.querySelector('li:not([aria-hidden])') as HTMLElement | null)?.offsetHeight || 53;
     // Nagłówek listy + odstęp, miejsce na „Pokaż więcej” (przycisk + odstęp) i ramki listy.
     const available = sideColumn.value.offsetHeight - listHeader.value.offsetHeight - 12 - 52 - 2;
     fitCount.value = Math.max(6, Math.floor(available / rowHeight));
@@ -145,6 +147,8 @@
 
   // ===== Akcje =====
   const payDialog = ref<InstanceType<typeof PayInstallmentDialog> | null>(null);
+  const updateDialog = ref<InstanceType<typeof LoanScheduleUpdateDialog> | null>(null);
+  const openScheduleUpdate = () => loanQuery.data.value && updateDialog.value?.open(loanQuery.data.value);
   const statusConfirm = ref<InstanceType<typeof PaymentStatusConfirm> | null>(null);
   const pay = (item: ScheduleInstallment) =>
     schedule.value && payDialog.value?.open(schedule.value.payment, item.installment);
@@ -165,6 +169,9 @@
     const what = isLoan.value ? 'kredyt' : 'opłatę';
     return [
       { label: `Edytuj ${what}`, icon: 'pi pi-pencil', command: () => void router.push(editRoute.value) },
+      ...(isLoan.value
+        ? [{ label: 'Zaktualizuj harmonogram', icon: 'pi pi-upload', command: openScheduleUpdate }]
+        : []),
       {
         label: s.status === PaymentStatus.PAID ? `Oznacz ${what} jako do spłaty` : `Oznacz ${what} jako spłacony`,
         icon: 'pi pi-refresh',
@@ -198,6 +205,19 @@
     else void router.push({ name: 'Payments' });
   }
 
+  const hasSplit = computed(() => schedule.value?.hasSplit ?? false);
+  /**
+   * Kolumny listy rat od md - siatka na całej liście, wiersze to `subgrid`, więc kolumna statusu (`auto`) ma jedną
+   * szerokość dla wszystkich wierszy. Z rozbiciem raty dodatkowe kolumny.
+   */
+  const listGridClass = computed(() =>
+    hasSplit.value
+      ? 'md:grid-cols-[2rem_6.4rem_repeat(4,minmax(0,1fr))_auto_5rem]'
+      : 'md:grid-cols-[2.5rem_minmax(0,1fr)_7.5rem_minmax(0,1.2fr)_6.5rem]'
+  );
+  const splitMoney = (value: number | null) =>
+    value === null ? '—' : (UtilsService.formatCurrency(value) ?? '—').replace(/\s?zł$/, '');
+
   const cardClass = 'rounded-2xl border border-surface-200 bg-surface-0 dark:border-surface-700 dark:bg-surface-900';
   const filterClass = (active: boolean) =>
     active
@@ -208,6 +228,7 @@
 <template>
   <PayInstallmentDialog ref="payDialog" />
   <PaymentStatusConfirm ref="statusConfirm" />
+  <LoanScheduleUpdateDialog v-if="isLoan" ref="updateDialog" />
   <Menu ref="headerMenu" :model="headerMenuModel" popup />
   <Menu ref="rowMenu" :model="rowMenuModel" popup />
 
@@ -270,6 +291,14 @@
             </span>
           </div>
           <div v-if="canEdit && schedule" class="flex items-center gap-2">
+            <Button
+              v-if="isLoan"
+              label="Zaktualizuj harmonogram"
+              icon="pi pi-upload"
+              outlined
+              severity="secondary"
+              @click="openScheduleUpdate"
+            />
             <router-link v-slot="{ navigate }" :to="editRoute" custom>
               <Button
                 :label="isLoan ? 'Edytuj kredyt' : 'Edytuj opłatę'"
@@ -354,6 +383,13 @@
                     <span class="text-base font-bold tabular-nums text-surface-900 dark:text-surface-0">
                       {{ formatDate(schedule.next.deadline) }} · {{ UtilsService.formatCurrency(schedule.next.toPay) }}
                     </span>
+                    <span
+                      v-if="schedule.next.principal !== null"
+                      class="text-xs tabular-nums text-surface-600 dark:text-surface-400"
+                    >
+                      kapitał {{ splitMoney(schedule.next.principal) }} · odsetki
+                      {{ splitMoney(schedule.next.interest) }}
+                    </span>
                   </div>
                   <Button v-if="canEdit" label="Zapłać" @click="pay(schedule.next)" />
                 </div>
@@ -374,7 +410,10 @@
           </template>
         </section>
 
-        <div class="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:items-start">
+        <div
+          class="grid grid-cols-1 gap-5 lg:items-start"
+          :class="hasSplit ? 'lg:grid-cols-[minmax(0,1fr)_20rem]' : 'lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]'"
+        >
           <!-- Harmonogram -->
           <section class="flex min-w-0 flex-col gap-3" aria-labelledby="schedule-title">
             <div ref="listHeader" class="flex flex-wrap items-center justify-between gap-3">
@@ -408,17 +447,27 @@
             <ul
               v-else
               ref="list"
-              class="m-0 flex list-none flex-col gap-2 p-0 md:gap-0 md:overflow-hidden md:rounded-2xl md:border md:border-surface-200 md:bg-surface-0 md:dark:border-surface-700 md:dark:bg-surface-900"
+              :class="listGridClass"
+              class="m-0 flex list-none flex-col gap-2 p-0 md:grid md:gap-x-3 md:gap-y-0 md:overflow-hidden md:rounded-2xl md:border md:border-surface-200 md:bg-surface-0 md:dark:border-surface-700 md:dark:bg-surface-900"
             >
+              <li
+                v-if="hasSplit"
+                aria-hidden="true"
+                class="hidden bg-surface-50 px-4 py-2 text-xs font-semibold text-surface-600 md:col-span-full md:grid md:grid-cols-subgrid dark:bg-surface-800 dark:text-surface-300"
+              >
+                <span>Nr</span><span>Termin</span><span class="text-right">Rata</span>
+                <span class="text-right">Kapitał</span><span class="text-right">Odsetki</span>
+                <span class="text-right">Saldo po</span><span class="text-center">Status</span><span />
+              </li>
               <li
                 v-for="item in shownInstallments"
                 :key="item.key"
-                class="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border p-3 md:grid md:grid-cols-[2.5rem_minmax(0,1fr)_7.5rem_minmax(0,1.2fr)_6.5rem] md:rounded-none md:border-0 md:border-t md:border-surface-200 md:px-4 md:py-2.5 md:first:border-t-0 md:dark:border-surface-700"
-                :class="
+                class="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border p-3 md:col-span-full md:grid md:grid-cols-subgrid md:rounded-none md:border-0 md:border-t md:border-surface-200 md:px-4 md:py-2.5 md:first:border-t-0 md:dark:border-surface-700"
+                :class="[
                   item.isNext
                     ? 'border-primary/40 bg-primary/5 dark:bg-primary/10'
-                    : 'border-surface-200 bg-surface-0 dark:border-surface-700 dark:bg-surface-900 md:bg-transparent md:dark:bg-transparent'
-                "
+                    : 'border-surface-200 bg-surface-0 dark:border-surface-700 dark:bg-surface-900 md:bg-transparent md:dark:bg-transparent',
+                ]"
               >
                 <span class="w-8 text-sm font-semibold tabular-nums text-surface-500 dark:text-surface-400">
                   {{ item.number }}
@@ -432,11 +481,35 @@
                 <span class="text-right text-sm font-semibold tabular-nums text-surface-900 dark:text-surface-0">
                   {{ UtilsService.formatCurrency(item.toPay) }}
                 </span>
-                <span class="flex w-full min-w-0 items-center gap-2 md:w-auto">
-                  <span class="rounded-full px-2 py-0.5 text-xs font-semibold" :class="stateChipClass[item.state]">
+                <template v-if="hasSplit">
+                  <span class="w-full pl-11 text-xs tabular-nums text-surface-600 md:hidden dark:text-surface-400">
+                    kapitał {{ splitMoney(item.principal) }} · odsetki {{ splitMoney(item.interest) }} · saldo
+                    {{ splitMoney(item.balance) }}
+                  </span>
+                  <span class="hidden text-right text-sm tabular-nums text-surface-700 md:block dark:text-surface-300">
+                    {{ splitMoney(item.principal) }}
+                  </span>
+                  <span class="hidden text-right text-sm tabular-nums text-red-600 md:block dark:text-red-400">
+                    {{ splitMoney(item.interest) }}
+                  </span>
+                  <span class="hidden text-right text-sm tabular-nums text-surface-700 md:block dark:text-surface-300">
+                    {{ splitMoney(item.balance) }}
+                  </span>
+                </template>
+                <span
+                  class="flex w-full min-w-0 items-center gap-2 md:w-auto"
+                  :class="hasSplit ? 'md:flex-col md:items-center md:gap-0.5 md:text-center' : ''"
+                >
+                  <span
+                    class="whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold"
+                    :class="stateChipClass[item.state]"
+                  >
                     {{ stateLabel[item.state] }}
                   </span>
-                  <span v-if="item.paymentDate" class="truncate text-xs text-surface-600 dark:text-surface-400">
+                  <span
+                    v-if="item.paymentDate"
+                    class="max-w-full truncate text-xs text-surface-600 dark:text-surface-400"
+                  >
                     {{ formatDate(item.paymentDate) }}
                     <template v-if="item.paid !== item.toPay"> · {{ UtilsService.formatCurrency(item.paid) }}</template>
                   </span>
@@ -496,7 +569,12 @@
 
           <!-- Podsumowanie i informacje (zawsze widoczne; od lg wyznaczają wysokość listy rat) -->
           <div ref="sideColumn" class="flex min-w-0 flex-col gap-4">
-            <section v-if="schedule" :class="cardClass" class="grid grid-cols-3 gap-3 p-4" aria-label="Podsumowanie">
+            <section
+              v-if="schedule"
+              :class="[cardClass, schedule.principalLeft !== null ? 'grid-cols-2' : 'grid-cols-3']"
+              class="grid gap-3 p-4"
+              aria-label="Podsumowanie"
+            >
               <div class="flex flex-col gap-0.5">
                 <span class="text-xs text-surface-600 dark:text-surface-400">Spłacono</span>
                 <span class="text-base font-bold tabular-nums text-green-700 dark:text-green-400">
@@ -504,10 +582,22 @@
                 </span>
               </div>
               <div class="flex flex-col gap-0.5">
-                <span class="text-xs text-surface-600 dark:text-surface-400">Pozostało</span>
+                <span class="text-xs text-surface-600 dark:text-surface-400">
+                  {{ schedule.principalLeft !== null ? 'Pozostało do zapłaty' : 'Pozostało' }}
+                </span>
                 <span class="text-base font-bold tabular-nums text-surface-900 dark:text-surface-0">
                   {{ UtilsService.formatCurrency(schedule.remainingSum) }}
                 </span>
+              </div>
+              <div
+                v-if="schedule.principalLeft !== null"
+                class="-mx-1 flex flex-col gap-0.5 rounded-lg bg-primary/5 px-1 py-0.5 dark:bg-primary/10"
+              >
+                <span class="text-xs font-semibold text-primary">Kapitał do spłaty</span>
+                <span class="text-base font-bold tabular-nums text-surface-900 dark:text-surface-0">
+                  {{ UtilsService.formatCurrency(schedule.principalLeft) }}
+                </span>
+                <span class="text-[11px] text-surface-600 dark:text-surface-400">kwota przy wcześniejszej spłacie</span>
               </div>
               <div class="flex flex-col gap-0.5">
                 <span class="text-xs text-surface-600 dark:text-surface-400">{{ unit.left }}</span>

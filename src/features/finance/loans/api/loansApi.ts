@@ -1,6 +1,6 @@
 import moment from 'moment';
 import httpCommon from '@/config/http-common';
-import type { Loan, LoanFromPurchasesDraft, LoanInstallment } from '@/features/finance/loans/types';
+import type { Loan, LoanFromPurchasesDraft, LoanInstallment, ParsedLoanSchedule } from '@/features/finance/loans/types';
 import type { LoanPageParams } from '@/features/finance/_shared/queryKeys';
 import type { StatusType } from '@/types/StatusType';
 import { PaymentStatus } from '@/features/finance/payments/types';
@@ -25,6 +25,12 @@ export function parseLoan(loan: Loan): Loan {
     ...loan,
     date: loan.date ? new Date(loan.date) : null,
     firstPaymentDate: loan.firstPaymentDate ? new Date(loan.firstPaymentDate) : null,
+    disbursementDate: loan.disbursementDate ? new Date(loan.disbursementDate) : null,
+    interestRate: loan.interestRate ?? null,
+    interestRateType: loan.interestRateType ?? null,
+    rrso: loan.rrso ?? null,
+    insuranceCost: loan.insuranceCost ?? null,
+    scheduleSource: loan.scheduleSource ?? 'CALCULATED',
     installmentList: (loan.installmentList ?? []).map(parseLoanInstallment),
   };
 }
@@ -63,11 +69,27 @@ export async function fetchLoan(loanId: number): Promise<Loan | null> {
   return response.data ? parseLoan(response.data) : null;
 }
 
+const isoDate = (date: Date | null) => (date ? moment(date).format('YYYY-MM-DD') : null);
+
+function toInstallmentPayload(installment: LoanInstallment) {
+  return {
+    ...installment,
+    paymentDeadline: isoDate(installment.paymentDeadline),
+    paymentDate: isoDate(installment.paymentDate),
+  };
+}
+
+/**
+ * `installmentList`: przy nowym kredycie niepusta lista = harmonogram z banku (backend zapisuje te raty), pusta =
+ * równe raty. Przy edycji (PUT) backend listę ignoruje - harmonogram zmienia tylko `replaceLoanSchedule`.
+ */
 export function toLoanPayload(loan: Loan) {
   return {
     ...loan,
-    date: loan.date ? moment(loan.date).format('YYYY-MM-DD') : null,
-    firstPaymentDate: loan.firstPaymentDate ? moment(loan.firstPaymentDate).format('YYYY-MM-DD') : null,
+    date: isoDate(loan.date),
+    firstPaymentDate: isoDate(loan.firstPaymentDate),
+    disbursementDate: isoDate(loan.disbursementDate),
+    installmentList: loan.installmentList.map(toInstallmentPayload),
   };
 }
 
@@ -97,13 +119,54 @@ export async function updateLoanInstallment(
   installment: LoanInstallment,
   idCard?: number | null
 ): Promise<Loan | null> {
-  const payload = {
-    ...installment,
-    paymentDeadline: installment.paymentDeadline ? moment(installment.paymentDeadline).format('YYYY-MM-DD') : null,
-    paymentDate: installment.paymentDate ? moment(installment.paymentDate).format('YYYY-MM-DD') : null,
-  };
-  await httpCommon.put(`/v1/finance/loan/installment`, payload, idCard ? { params: { idCard } } : undefined);
+  await httpCommon.put(
+    `/v1/finance/loan/installment`,
+    toInstallmentPayload(installment),
+    idCard ? { params: { idCard } } : undefined
+  );
   return fetchLoan(installment.idLoan);
+}
+
+export interface LoanScheduleSource {
+  files: File[];
+  text: string;
+  /** Kwota kredytu + prowizja w ratach - backend sprawdza z nią sumę rat kapitałowych. */
+  expectedPrincipal: number | null;
+}
+
+/**
+ * Odczyt harmonogramu z banku przez AI (nic nie zapisuje). Kilka plików naraz (np. kolejne zrzuty ekranu) i/lub
+ * wklejony tekst. 400 = brak harmonogramu / zły plik, 503 = model AI niedostępny. **Gotcha:** `http-common` ma
+ * domyślne `Content-type: application/json` - nadpisujemy na multipart (przeglądarka dokłada `boundary`).
+ */
+export async function parseLoanSchedule(source: LoanScheduleSource): Promise<ParsedLoanSchedule> {
+  const form = new FormData();
+  source.files.forEach(file => form.append('files', file, file.name));
+  if (source.text.trim()) form.append('text', source.text);
+  if (source.expectedPrincipal && source.expectedPrincipal > 0)
+    form.append('expectedPrincipal', source.expectedPrincipal.toFixed(2));
+  const response = await httpCommon.post(`/v1/finance/loan/schedule/parse`, form, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 5 * 60 * 1000,
+  });
+  const data = response.data;
+  return {
+    installmentList: (data.installmentList ?? []).map(parseLoanInstallment),
+    loanAmount: data.loanAmount ?? null,
+    interestRate: data.interestRate ?? null,
+    interestRateType: data.interestRateType ?? null,
+    rrso: data.rrso ?? null,
+    disbursementDate: data.disbursementDate ? new Date(data.disbursementDate) : null,
+    balanceBeforePayment: Boolean(data.balanceBeforePayment),
+    warnings: data.warnings ?? [],
+    notes: data.notes ?? [],
+  };
+}
+
+/** Harmonogram z banku dla istniejącego kredytu - raty po numerze, wpłaty zostają (zapłaconej raty nie można usunąć). */
+export async function replaceLoanSchedule(loanId: number, installments: LoanInstallment[]): Promise<Loan> {
+  const response = await httpCommon.put(`/v1/finance/loan/${loanId}/schedule`, installments.map(toInstallmentPayload));
+  return parseLoan(response.data);
 }
 
 /** Podgląd przed zamianą zaznaczonych zakupów na kredyt — nie blokuje na niczym poza pustą listą / nieistniejącym id. */

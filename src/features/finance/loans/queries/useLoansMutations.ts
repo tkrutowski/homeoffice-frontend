@@ -3,6 +3,8 @@ import {
   convertPurchasesToLoan,
   createLoan,
   deleteLoan,
+  parseLoanSchedule,
+  replaceLoanSchedule,
   updateLoan,
   updateLoanInstallment,
   updateLoanStatus,
@@ -10,6 +12,7 @@ import {
 import { financeKeys } from '@/features/finance/_shared/queryKeys';
 import type { Loan, LoanInstallment } from '@/features/finance/loans/types';
 import type { PaymentStatus } from '@/features/finance/payments/types';
+import type { LoanScheduleSource } from '@/features/finance/loans/api/loansApi';
 
 export function useCreateLoanMutation() {
   const queryClient = useQueryClient();
@@ -80,6 +83,26 @@ export function useUpdateLoanInstallmentMutation() {
       void queryClient.invalidateQueries({ queryKey: financeKeys.payments.all() });
       // Płatność kartą tworzy zakup na karcie, cofnięcie płatności go usuwa.
       void queryClient.invalidateQueries({ queryKey: financeKeys.purchases.all() });
+    },
+  });
+}
+
+/** Odczyt harmonogramu z banku przez AI - mutation, bo każde wywołanie kosztuje (nic nie zapisuje, bez unieważniania). */
+export function useParseLoanScheduleMutation() {
+  return useMutation({
+    mutationFn: (source: LoanScheduleSource) => parseLoanSchedule(source),
+  });
+}
+
+export function useReplaceLoanScheduleMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ loanId, installments }: { loanId: number; installments: LoanInstallment[] }) =>
+      replaceLoanSchedule(loanId, installments),
+    onSuccess: loan => {
+      void queryClient.invalidateQueries({ queryKey: financeKeys.loans.all() });
+      void queryClient.invalidateQueries({ queryKey: financeKeys.loans.detail(loan.id) });
+      void queryClient.invalidateQueries({ queryKey: financeKeys.payments.all() });
     },
   });
 }

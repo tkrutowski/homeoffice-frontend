@@ -24,6 +24,10 @@ export interface ScheduleInstallment {
   paymentDate: Date | null;
   state: ScheduleInstallmentState;
   isNext: boolean;
+  /** Rozbicie raty i saldo po racie - tylko harmonogram kredytu z banku. */
+  principal: number | null;
+  interest: number | null;
+  balance: number | null;
 }
 
 export interface ScheduleInfoRow {
@@ -54,6 +58,13 @@ export interface PaymentSchedule {
   /** Udział spłaty wg harmonogramu (zapłacone / (zapłacone + pozostałe)), nie wg kwoty umowy. */
   percent: number;
   infoRows: ScheduleInfoRow[];
+  /** Raty mają rozbicie na kapitał / odsetki / saldo (harmonogram z banku) - dodatkowe kolumny. */
+  hasSplit: boolean;
+  /**
+   * Kapitał do spłaty = saldo po ostatniej zapłaconej racie (kwota przy wcześniejszej spłacie); przed pierwszą
+   * wpłatą - saldo po 1. racie + jej kapitał. `null` bez rozbicia raty.
+   */
+  principalLeft: number | null;
 }
 
 const isValidDate = (date: Date | null | undefined): date is Date =>
@@ -64,6 +75,9 @@ const money = (value: number) => UtilsService.formatCurrency(value) ?? '—';
 const signedMoney = (value: number) => `${value > 0 ? '+' : value < 0 ? '−' : ''}${money(Math.abs(value))}`;
 const round2 = (value: number) => Math.round(value * 100) / 100;
 const formatDate = (date: Date | null | undefined) => UtilsService.formatDateToString(date ?? undefined) || '—';
+const optionalNumber = (value: number | null | undefined) =>
+  value === null || value === undefined || Number.isNaN(Number(value)) ? null : Number(value);
+const percentLabel = (value: number) => `${value.toLocaleString('pl-PL', { maximumFractionDigits: 3 })} %`;
 
 function statusLabel(status: PaymentStatus): string {
   if (status === PaymentStatus.PAID) return 'Spłacony';
@@ -76,6 +90,9 @@ interface RawInstallment {
   installment: Installment;
   id: number;
   number: number | null;
+  principal?: number | null;
+  interest?: number | null;
+  balance?: number | null;
 }
 
 /** Sortowanie i stany rat - wspólne dla kredytu i opłaty. */
@@ -108,6 +125,9 @@ function buildInstallments(raw: RawInstallment[], closed: boolean, today: Date) 
       paymentDate: isValidDate(i.paymentDate) ? i.paymentDate : null,
       state,
       isNext: false,
+      principal: optionalNumber(r.principal),
+      interest: optionalNumber(r.interest),
+      balance: optionalNumber(r.balance),
     };
   });
   const next = items.find(item => item.state === 'overdue' || item.state === 'pending') ?? null;
@@ -136,6 +156,9 @@ export function scheduleFromLoan(loan: Loan, today: Date = new Date()): PaymentS
       installment: i,
       id: i.idLoanInstallment,
       number: i.installmentNumber ?? null,
+      principal: i.principalAmount,
+      interest: i.interestAmount,
+      balance: i.balanceAfter,
     })),
     loan.loanStatus === PaymentStatus.PAID,
     today
@@ -152,6 +175,24 @@ export function scheduleFromLoan(loan: Loan, today: Date = new Date()): PaymentS
   const actualCost = built.paidSum + built.remainingSum + (financed ? 0 : cost.commission) - (Number(loan.amount) || 0);
   const commissionValue =
     cost.commission > 0 ? `${money(cost.commission)} · ${financed ? 'w ratach' : 'osobno'}` : 'brak';
+  const hasSplit = built.items.some(item => item.principal !== null || item.balance !== null);
+  const byNumber = [...built.items].sort((a, b) => a.number - b.number);
+  const lastPaid = [...byNumber].reverse().find(item => item.state === 'paid' || item.state === 'late');
+  const firstItem = byNumber[0];
+  const principalLeft = !hasSplit
+    ? null
+    : lastPaid
+      ? lastPaid.balance
+      : firstItem && firstItem.balance !== null && firstItem.principal !== null
+        ? round2(firstItem.balance + firstItem.principal)
+        : null;
+  const fromBank = loan.scheduleSource === 'BANK';
+  const rateTypeLabel =
+    loan.interestRateType === 'FIXED' ? 'stałe' : loan.interestRateType === 'VARIABLE' ? 'zmienne' : null;
+  const rateValue = [rateTypeLabel, loan.interestRate !== null ? percentLabel(Number(loan.interestRate)) : null]
+    .filter(Boolean)
+    .join(' · ');
+  const optionalRows = (rows: (ScheduleInfoRow | false)[]) => rows.filter((row): row is ScheduleInfoRow => !!row);
   const paymentRows: ScheduleInfoRow[] =
     paidDifference !== 0
       ? [
@@ -192,17 +233,27 @@ export function scheduleFromLoan(loan: Loan, today: Date = new Date()): PaymentS
       { label: 'Nr kredytu', value: loan.loanNumber || '—' },
       { label: 'Nr konta', value: UtilsService.maskAccountNumber(loan.accountNumber) || '—' },
       { label: 'Data umowy', value: formatDate(loan.date) },
+      ...optionalRows([
+        !!loan.disbursementDate && { label: 'Data wypłaty', value: formatDate(loan.disbursementDate) },
+        !!rateValue && { label: 'Oprocentowanie', value: rateValue },
+        loan.rrso !== null && { label: 'RRSO', value: percentLabel(Number(loan.rrso)) },
+      ]),
       { label: 'Pierwsza rata', value: formatDate(loan.firstPaymentDate) },
       { label: 'Termin całkowitej spłaty', value: formatDate(built.endDate) },
       { label: 'Liczba rat', value: String(loan.numberOfInstallments ?? '—') },
-      { label: 'Kwota raty', value: money(loan.installmentAmount) },
+      fromBank
+        ? { label: 'Kwota raty (aktualna)', value: money(built.next?.toPay ?? loan.installmentAmount) }
+        : { label: 'Kwota raty', value: money(loan.installmentAmount) },
       { label: 'Prowizja', value: commissionValue, tone: cost.commission > 0 ? 'cost' : undefined },
+      ...optionalRows([cost.insurance > 0 && { label: 'Ubezpieczenie', value: money(cost.insurance), tone: 'cost' }]),
       { label: 'Odsetki wg harmonogramu', value: money(cost.interest), tone: 'cost' },
       { label: 'Całkowity koszt kredytu', value: money(cost.totalCost), tone: 'strong' },
       { label: 'Do zapłaty razem', value: money(cost.totalToPay) },
       ...paymentRows,
       { label: 'Spłacono rat', value: `${built.paidCount} z ${loan.numberOfInstallments}` },
     ],
+    hasSplit,
+    principalLeft,
   };
 }
 
@@ -263,5 +314,7 @@ export function scheduleFromFee(fee: Fee, today: Date = new Date()): PaymentSche
       { label: 'Koszt rzeczywisty', value: allPaid ? money(realCost) : '—', tone: 'strong' },
       { label: 'Wpłacono', value: `${built.paidCount} z ${fee.numberOfPayments}` },
     ],
+    hasSplit: false,
+    principalLeft: null,
   };
 }

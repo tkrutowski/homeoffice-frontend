@@ -14,7 +14,9 @@
   import { useUsersStore } from '@/stores/users';
   import { useAuthorizationStore } from '@/stores/authorization';
   import type { Bank } from '@/features/finance/banks/types';
-  import type { Loan } from '@/features/finance/loans/types';
+  import type { InterestRateType, Loan, LoanInstallment, ParsedLoanSchedule } from '@/features/finance/loans/types';
+  import LoanScheduleImport from '@/features/finance/loans/LoanScheduleImport.vue';
+  import { scheduleWarnings } from '@/features/finance/loans/scheduleChecks';
   import { PaymentStatus } from '@/features/finance/payments/types';
   import { useBanksListQuery } from '@/features/finance/banks/queries/useBanksQueries';
   import { useCreateBankMutation } from '@/features/finance/banks/queries/useBanksMutations';
@@ -31,6 +33,7 @@
     useIgnoreLoanProposalMutation,
   } from '@/features/finance/loanProposals/queries/useLoanProposalsMutations';
   import {
+    EMPTY_LOAN_EXTRAS,
     cloneLoan,
     mapLoanProposalToLoanDraft,
     mapPurchasesDraftToLoanDraft,
@@ -43,6 +46,9 @@
    * „Wyliczenia” liczony na bieżąco - suma rat, odsetki, prowizja, całkowity koszt, terminy rat. Wzór wspólny
    * z harmonogramem (`loanCostBreakdown` - prowizja w ratach albo zapłacona osobno). W edycji liczba rat, kwota
    * raty i pierwsza rata są zablokowane (harmonogram już istnieje). Telefon: meta `mobileFormPage`.
+   * Nowy kredyt: sekcja „Harmonogram” - „Równe raty” albo „Z harmonogramu banku” (`LoanScheduleImport`: odczyt przez
+   * AI, podgląd z kontrolami, edycja wiersza, brakująca rata); wtedy liczba rat, pierwsza rata i kwota raty wynikają
+   * z harmonogramu, a raty idą do backendu w `installmentList`. „Oprocentowanie i koszty” - we wszystkich trybach.
    */
   const route = useRoute();
   const router = useRouter();
@@ -71,6 +77,7 @@
     loanCost: 0,
     commissionFinanced: false,
     otherInfo: '',
+    ...EMPTY_LOAN_EXTRAS,
     installmentList: [],
   });
   const selectedBank = ref<Bank | null>(null);
@@ -205,6 +212,62 @@
     }
   }
 
+  // ===== Harmonogram z banku =====
+  type ScheduleMode = 'CALCULATED' | 'BANK';
+  const SCHEDULE_MODES: { value: ScheduleMode; label: string }[] = [
+    { value: 'CALCULATED', label: 'Równe raty' },
+    { value: 'BANK', label: 'Z harmonogramu banku' },
+  ];
+  const scheduleMode = ref<ScheduleMode>('CALCULATED');
+  const isBankSchedule = computed(() => scheduleMode.value === 'BANK');
+  /** Raty z podglądu importu (tylko nowy kredyt; w edycji harmonogram zmienia „Zaktualizuj harmonogram”). */
+  const bankInstallments = ref<LoanInstallment[]>([]);
+  /** Liczba rat, pierwsza rata i kwota raty (= pierwsza rata harmonogramu) wynikają z importu. */
+  function syncFromBank(rows: LoanInstallment[]) {
+    loan.value.installmentList = rows;
+    if (rows.length === 0) return;
+    loan.value.numberOfInstallments = rows.length;
+    loan.value.firstPaymentDate = rows[0].paymentDeadline;
+    loan.value.installmentAmount = rows[0].installmentAmountToPay;
+  }
+  function setScheduleMode(mode: ScheduleMode) {
+    scheduleMode.value = mode;
+    loan.value.scheduleSource = mode;
+    if (mode === 'BANK') syncFromBank(bankInstallments.value);
+    else loan.value.installmentList = [];
+  }
+  watch(bankInstallments, rows => isBankSchedule.value && syncFromBank(rows));
+  /** Kapitał do spłaty wg umowy - kwota + prowizja w ratach (do kontroli sumy rat kapitałowych). */
+  const expectedPrincipal = computed(() => {
+    const amount = Number(loan.value.amount) || 0;
+    if (amount <= 0) return null;
+    return amount + (loan.value.commissionFinanced ? Number(loan.value.loanCost) || 0 : 0);
+  });
+  const scheduleWarningCount = computed(() =>
+    isBankSchedule.value ? scheduleWarnings(bankInstallments.value, expectedPrincipal.value).length : 0
+  );
+  /** Po odczycie uzupełniamy puste pola umowy. Kwoty kredytu nie (Inbank podaje ją razem z prowizją). */
+  function onScheduleRead(parsed: ParsedLoanSchedule) {
+    const target = loan.value;
+    if (target.interestRate === null && parsed.interestRate !== null) target.interestRate = parsed.interestRate;
+    if (target.interestRateType === null && parsed.interestRateType) target.interestRateType = parsed.interestRateType;
+    if (target.rrso === null && parsed.rrso !== null) target.rrso = parsed.rrso;
+    if (!target.disbursementDate && parsed.disbursementDate) target.disbursementDate = parsed.disbursementDate;
+  }
+
+  // ===== Oprocentowanie =====
+  /** Oprocentowanie nominalne najwyżej 100 % (RRSO bywa wyższe - np. chwilówki - więc go nie ograniczamy). */
+  const MAX_INTEREST_RATE = 100;
+  const rateTooHigh = computed(() => (Number(loan.value.interestRate) || 0) > MAX_INTEREST_RATE);
+  const RATE_TYPES: { value: InterestRateType; label: string }[] = [
+    { value: 'FIXED', label: 'Stałe' },
+    { value: 'VARIABLE', label: 'Zmienne' },
+  ];
+  /** Ponowne kliknięcie zaznaczonego rodzaju czyści wybór (pole opcjonalne). */
+  function toggleRateType(value: InterestRateType) {
+    loan.value.interestRateType = loan.value.interestRateType === value ? null : value;
+  }
+
   // ===== Wyliczenia =====
   const INSTALLMENT_PRESETS = [12, 24, 36, 48, 60];
   const COMMISSION_MODES = [
@@ -223,6 +286,11 @@
   const monthDate = (d: Date | null) =>
     d ? d.toLocaleDateString('pl-PL', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
   const hasCalculation = computed(() => loan.value.numberOfInstallments > 0 && loan.value.installmentAmount > 0);
+  const bankLastInstallment = computed(() => bankInstallments.value[bankInstallments.value.length - 1] ?? null);
+  /** Raty harmonogramu z banku inne niż pierwsza (np. ostatnia wyrównująca). */
+  const bankDifferentAmounts = computed(
+    () => new Set(bankInstallments.value.map(i => i.installmentAmountToPay)).size > 1
+  );
 
   // ===== Walidacja i zapis =====
   const submitted = ref(false);
@@ -236,6 +304,8 @@
     account: loan.value.accountNumber.trim().length === 0,
     date: !loan.value.date,
     firstDate: !loan.value.firstPaymentDate,
+    schedule: isBankSchedule.value && bankInstallments.value.length === 0,
+    interestRate: rateTooHigh.value,
   }));
   const showError = (key: keyof typeof errors.value) => submitted.value && errors.value[key];
   const saving = ref(false);
@@ -256,7 +326,15 @@
   async function save() {
     submitted.value = true;
     if (Object.values(errors.value).some(Boolean)) {
-      toast.add({ severity: 'error', summary: 'Uzupełnij brakujące pola', life: 3000 });
+      toast.add({
+        severity: 'error',
+        summary: errors.value.schedule
+          ? 'Odczytaj harmonogram z banku'
+          : errors.value.interestRate
+            ? `Oprocentowanie nie może być większe niż ${MAX_INTEREST_RATE} %`
+            : 'Uzupełnij brakujące pola',
+        life: 3000,
+      });
       return;
     }
     saving.value = true;
@@ -489,6 +567,9 @@
           <p v-if="isEdit" class="m-0 text-xs text-surface-600 dark:text-surface-400">
             Liczba rat, kwota raty i pierwsza rata są ustalone - harmonogram już istnieje.
           </p>
+          <p v-else-if="isBankSchedule" class="m-0 text-xs text-surface-600 dark:text-surface-400">
+            Liczba rat, kwota raty i pierwsza rata wynikają z harmonogramu banku (sekcja „Harmonogram”).
+          </p>
           <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div class="flex flex-col gap-1.5">
               <label :class="labelClass" for="loan-amount">Kwota kredytu</label>
@@ -550,11 +631,11 @@
                 :min="1"
                 :max="84"
                 show-buttons
-                :disabled="isEdit"
+                :disabled="isEdit || isBankSchedule"
                 :pt="{ pcInputText: { root: { class: 'h-11 w-full' } } }"
                 class="w-full"
               />
-              <div v-if="!isEdit" class="flex flex-wrap gap-1.5">
+              <div v-if="!isEdit && !isBankSchedule" class="flex flex-wrap gap-1.5">
                 <button
                   v-for="n in INSTALLMENT_PRESETS"
                   :key="n"
@@ -574,7 +655,7 @@
                 input-id="loan-installment-amount"
                 v-bind="currencyProps"
                 :min="0"
-                :disabled="isEdit"
+                :disabled="isEdit || isBankSchedule"
                 :invalid="showError('installmentAmount')"
                 :pt="{ pcInputText: { root: { class: 'h-11 w-full' } } }"
                 class="w-full"
@@ -601,7 +682,7 @@
                 input-id="loan-first-date"
                 date-format="dd.mm.yy"
                 show-icon
-                :disabled="isEdit"
+                :disabled="isEdit || isBankSchedule"
                 :invalid="showError('firstDate')"
                 :pt="ptDatePickerField"
               />
@@ -637,6 +718,127 @@
             />
           </details>
         </section>
+
+        <!-- Harmonogram (nowy kredyt) -->
+        <section v-if="!isEdit" :class="sectionClass" aria-labelledby="loan-section-schedule">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <h2 id="loan-section-schedule" class="m-0 text-[15px] font-bold text-surface-900 dark:text-surface-0">
+              Harmonogram
+            </h2>
+            <div role="radiogroup" aria-labelledby="loan-section-schedule" class="flex flex-wrap gap-1.5">
+              <button
+                v-for="mode in SCHEDULE_MODES"
+                :key="mode.value"
+                type="button"
+                role="radio"
+                :aria-checked="scheduleMode === mode.value"
+                class="inline-flex min-h-9 items-center rounded-full border px-3.5 text-sm"
+                :class="chipClass(scheduleMode === mode.value)"
+                @click="setScheduleMode(mode.value)"
+              >
+                {{ mode.label }}
+              </button>
+            </div>
+          </div>
+          <p v-if="!isBankSchedule" class="m-0 text-sm text-surface-600 dark:text-surface-400">
+            Raty po {{ UtilsService.formatCurrency(loan.installmentAmount) }} co miesiąc - wyliczone przy zapisie. Masz
+            harmonogram z banku (raty różnej wysokości, rozbicie na kapitał i odsetki)? Wybierz „Z harmonogramu banku”.
+          </p>
+          <template v-else>
+            <LoanScheduleImport
+              v-model="bankInstallments"
+              :expected-principal="expectedPrincipal"
+              :disabled="saving"
+              @read="onScheduleRead"
+            />
+            <small v-if="showError('schedule')" :class="errorTextClass">
+              Odczytaj harmonogram albo wybierz „Równe raty”.
+            </small>
+          </template>
+        </section>
+
+        <!-- Oprocentowanie i koszty -->
+        <section :class="sectionClass" aria-labelledby="loan-section-rate">
+          <h2 id="loan-section-rate" class="m-0 text-[15px] font-bold text-surface-900 dark:text-surface-0">
+            Oprocentowanie i koszty
+          </h2>
+          <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div class="flex flex-col gap-1.5">
+              <label :class="labelClass" for="loan-rate">Oprocentowanie nominalne</label>
+              <InputNumber
+                v-model="loan.interestRate"
+                input-id="loan-rate"
+                suffix=" %"
+                :min-fraction-digits="0"
+                :max-fraction-digits="3"
+                :min="0"
+                locale="pl-PL"
+                placeholder="opcjonalnie"
+                :invalid="rateTooHigh"
+                :pt="{ pcInputText: { root: { class: 'h-11 w-full' } } }"
+                class="w-full"
+              />
+              <small v-if="rateTooHigh" :class="errorTextClass">
+                Oprocentowanie nie może być większe niż {{ MAX_INTEREST_RATE }} %.
+              </small>
+              <div role="radiogroup" aria-label="Rodzaj oprocentowania" class="flex flex-wrap gap-1.5">
+                <button
+                  v-for="type in RATE_TYPES"
+                  :key="type.value"
+                  type="button"
+                  role="radio"
+                  :aria-checked="loan.interestRateType === type.value"
+                  class="rounded-full border px-3 py-0.5 text-xs"
+                  :class="chipClass(loan.interestRateType === type.value)"
+                  @click="toggleRateType(type.value)"
+                >
+                  {{ type.label }}
+                </button>
+              </div>
+            </div>
+            <div class="flex flex-col gap-1.5">
+              <label :class="labelClass" for="loan-rrso">RRSO</label>
+              <InputNumber
+                v-model="loan.rrso"
+                input-id="loan-rrso"
+                suffix=" %"
+                :min-fraction-digits="0"
+                :max-fraction-digits="3"
+                :min="0"
+                locale="pl-PL"
+                placeholder="opcjonalnie"
+                :pt="{ pcInputText: { root: { class: 'h-11 w-full' } } }"
+                class="w-full"
+              />
+            </div>
+            <div class="flex flex-col gap-1.5">
+              <label :class="labelClass" for="loan-disbursement">Data wypłaty</label>
+              <DatePicker
+                v-model="loan.disbursementDate"
+                input-id="loan-disbursement"
+                date-format="dd.mm.yy"
+                show-icon
+                show-button-bar
+                :pt="ptDatePickerField"
+              />
+              <small class="text-xs text-surface-600 dark:text-surface-400">gdy inna niż data umowy</small>
+            </div>
+            <div class="flex flex-col gap-1.5">
+              <label :class="labelClass" for="loan-insurance">Koszt ubezpieczenia</label>
+              <InputNumber
+                v-model="loan.insuranceCost"
+                input-id="loan-insurance"
+                v-bind="currencyProps"
+                :min="0"
+                placeholder="opcjonalnie"
+                :pt="{ pcInputText: { root: { class: 'h-11 w-full' } } }"
+                class="w-full"
+                @focus="UtilsService.selectText"
+              />
+              <small class="text-xs text-surface-600 dark:text-surface-400">płacony osobno, liczony do kosztu</small>
+            </div>
+          </div>
+        </section>
       </div>
 
       <!-- Wyliczenia -->
@@ -657,7 +859,9 @@
               </dd>
             </div>
             <div class="flex justify-between gap-3">
-              <dt class="text-surface-600 dark:text-surface-400">Odsetki</dt>
+              <dt class="text-surface-600 dark:text-surface-400">
+                Odsetki<span v-if="cost.interestFromSchedule" class="text-xs"> · z harmonogramu</span>
+              </dt>
               <dd class="m-0 font-semibold tabular-nums text-red-600 dark:text-red-400">
                 {{ UtilsService.formatCurrency(cost.interest) }}
               </dd>
@@ -673,6 +877,12 @@
                 {{ UtilsService.formatCurrency(cost.commission) }}
               </dd>
             </div>
+            <div v-if="cost.insurance > 0" class="flex justify-between gap-3">
+              <dt class="text-surface-600 dark:text-surface-400">Ubezpieczenie</dt>
+              <dd class="m-0 font-semibold tabular-nums text-red-600 dark:text-red-400">
+                {{ UtilsService.formatCurrency(cost.insurance) }}
+              </dd>
+            </div>
             <div class="flex justify-between gap-3 border-t border-surface-200 pt-2 dark:border-surface-700">
               <dt class="font-semibold text-surface-800 dark:text-surface-100">Całkowity koszt</dt>
               <dd class="m-0 text-base font-bold tabular-nums text-red-600 dark:text-red-400">
@@ -686,7 +896,28 @@
               </dd>
             </div>
           </dl>
-          <div class="flex flex-col gap-0.5 border-t border-surface-200 pt-3 dark:border-surface-700">
+          <div
+            v-if="isBankSchedule && bankLastInstallment"
+            class="flex flex-col gap-0.5 border-t border-surface-200 pt-3 dark:border-surface-700"
+          >
+            <span class="text-xs text-surface-600 dark:text-surface-400">Harmonogram z banku</span>
+            <span class="text-sm font-semibold text-surface-900 dark:text-surface-0">
+              {{ monthDate(loan.firstPaymentDate) }} → {{ monthDate(bankLastInstallment.paymentDeadline) }}
+            </span>
+            <span class="text-xs text-surface-600 dark:text-surface-400">
+              {{ bankInstallments.length }} rat<template v-if="bankDifferentAmounts">
+                różnej wysokości, ostatnia {{ UtilsService.formatCurrency(bankLastInstallment.installmentAmountToPay) }}
+              </template>
+              <template v-else> po {{ UtilsService.formatCurrency(loan.installmentAmount) }}</template>
+            </span>
+            <span
+              v-if="scheduleWarningCount > 0"
+              class="mt-1 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
+            >
+              Ostrzeżenia w harmonogramie: {{ scheduleWarningCount }} - zobacz sekcję „Harmonogram”.
+            </span>
+          </div>
+          <div v-else class="flex flex-col gap-0.5 border-t border-surface-200 pt-3 dark:border-surface-700">
             <span class="text-xs text-surface-600 dark:text-surface-400">Harmonogram (podgląd)</span>
             <span class="text-sm font-semibold text-surface-900 dark:text-surface-0">
               {{ monthDate(loan.firstPaymentDate) }} → {{ monthDate(lastInstallmentDate) }}
@@ -697,7 +928,7 @@
             </span>
           </div>
           <p
-            v-if="!isEdit"
+            v-if="!isEdit && !isBankSchedule"
             class="m-0 rounded-lg bg-blue-50 px-3 py-2 text-xs text-blue-800 dark:bg-blue-950/40 dark:text-blue-200"
           >
             Raty zostaną wygenerowane przy zapisie - potem w harmonogramie można je płacić i edytować.
@@ -717,6 +948,9 @@
             :disabled="busy"
             @click="showIgnoreDialog = true"
           />
+          <span v-if="scheduleWarningCount > 0" class="hidden text-sm text-amber-800 md:inline dark:text-amber-300">
+            Ostrzeżenia w harmonogramie: {{ scheduleWarningCount }}
+          </span>
           <span class="flex-1" />
           <Button label="Anuluj" text severity="secondary" class="hidden md:inline-flex" @click="goBack" />
           <Button

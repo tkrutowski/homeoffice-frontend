@@ -35,6 +35,7 @@ export function cloneLoan(loan: Loan): Loan {
     bank: loan.bank ? cloneBank(loan.bank) : null,
     date: loan.date ? new Date(loan.date) : null,
     firstPaymentDate: loan.firstPaymentDate ? new Date(loan.firstPaymentDate) : null,
+    disbursementDate: loan.disbursementDate ? new Date(loan.disbursementDate) : null,
     installmentList: loan.installmentList.map(cloneLoanInstallment),
   };
 }
@@ -79,6 +80,16 @@ export function cloneLoanProposal(proposal: LoanProposal): LoanProposal {
   };
 }
 
+/** Puste pola oprocentowania i kosztów nowego kredytu (równe raty - harmonogram wyliczany). */
+export const EMPTY_LOAN_EXTRAS = {
+  interestRate: null,
+  interestRateType: null,
+  rrso: null,
+  disbursementDate: null,
+  insuranceCost: null,
+  scheduleSource: 'CALCULATED',
+} as const satisfies Partial<Loan>;
+
 /** Buduje świeży draft `Loan` (id:0, bez rat) na podstawie propozycji z e-maila — do wstępnego wypełnienia formularza kredytu. */
 export function mapLoanProposalToLoanDraft(proposal: LoanProposal): Loan {
   const base = proposal.proposedLoan;
@@ -98,6 +109,7 @@ export function mapLoanProposalToLoanDraft(proposal: LoanProposal): Loan {
     loanCost: base?.loanCost ?? 0,
     commissionFinanced: base?.commissionFinanced ?? false,
     otherInfo: base?.otherInfo ?? '',
+    ...EMPTY_LOAN_EXTRAS,
     installmentList: [],
   };
 }
@@ -124,6 +136,7 @@ export function mapPurchasesDraftToLoanDraft(draft: LoanFromPurchasesDraft): Loa
     loanCost: 0,
     commissionFinanced: false,
     otherInfo: '',
+    ...EMPTY_LOAN_EXTRAS,
     installmentList: [],
   };
 }
