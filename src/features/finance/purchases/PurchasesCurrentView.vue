@@ -169,7 +169,7 @@
           @select="selectPerson"
         />
         <div class="hidden items-center gap-2 md:flex">
-          <BankCsvImportControl label="Import z CSV" @purchases-saved="purchasesQuery.refetch()" />
+          <BankCsvImportControl label="Import z CSV" />
           <router-link
             v-slot="{ navigate }"
             :to="{ name: 'Purchase', params: { isEdit: 'false', purchaseId: 0 } }"
@@ -249,7 +249,7 @@
         >
           <Button label="Nowy zakup" icon="pi pi-plus" class="h-11" @click="navigate" />
         </router-link>
-        <BankCsvImportControl label="Import CSV" @purchases-saved="purchasesQuery.refetch()" />
+        <BankCsvImportControl label="Import CSV" />
       </div>
 
       <!-- Grupy spłat -->

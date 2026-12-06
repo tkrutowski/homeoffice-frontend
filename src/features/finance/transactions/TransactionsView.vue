@@ -38,7 +38,6 @@
     search,
     initPeopleFilter,
     resetFilters,
-    loadPurchasesSum,
     prevMonth,
     nextMonth,
     setMonthFromDate,
@@ -122,30 +121,27 @@
           </button>
           <Button icon="pi pi-chevron-right" text rounded aria-label="Następny miesiąc" @click="nextMonth" />
         </div>
-        <BankCsvImportControl
-          v-if="isMd"
-          label="Import z CSV"
-          @transactions-saved="loadPurchasesSum"
-          @purchases-saved="loadPurchasesSum"
-        />
+        <BankCsvImportControl v-if="isMd" />
         <Button v-if="isMd" label="Nowa transakcja" icon="pi pi-plus" @click="openAdd" />
       </TransactionsHeader>
 
-      <!-- Miesiąc: telefon -->
-      <div
-        v-if="!isMd"
-        class="flex items-center justify-between rounded-xl border border-surface-200 bg-surface-0 p-0.5 dark:border-surface-700 dark:bg-surface-900"
-      >
-        <Button icon="pi pi-chevron-left" text class="h-11 w-11" aria-label="Poprzedni miesiąc" @click="prevMonth" />
-        <button
-          type="button"
-          class="font-bold text-surface-900 dark:text-surface-0"
-          aria-haspopup="true"
-          @click="toggleMonthPicker"
+      <!-- Miesiąc + import: telefon -->
+      <div v-if="!isMd" class="flex items-center gap-2">
+        <div
+          class="flex flex-1 items-center justify-between rounded-xl border border-surface-200 bg-surface-0 p-0.5 dark:border-surface-700 dark:bg-surface-900"
         >
-          {{ monthLabel }}
-        </button>
-        <Button icon="pi pi-chevron-right" text class="h-11 w-11" aria-label="Następny miesiąc" @click="nextMonth" />
+          <Button icon="pi pi-chevron-left" text class="h-11 w-11" aria-label="Poprzedni miesiąc" @click="prevMonth" />
+          <button
+            type="button"
+            class="font-bold text-surface-900 dark:text-surface-0"
+            aria-haspopup="true"
+            @click="toggleMonthPicker"
+          >
+            {{ monthLabel }}
+          </button>
+          <Button icon="pi pi-chevron-right" text class="h-11 w-11" aria-label="Następny miesiąc" @click="nextMonth" />
+        </div>
+        <BankCsvImportControl compact />
       </div>
 
       <!-- Podsumowanie -->

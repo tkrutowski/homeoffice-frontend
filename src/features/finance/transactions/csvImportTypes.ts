@@ -42,14 +42,24 @@ export interface BankCsvImportResponse {
   errors: string[];
 }
 
-export interface BankTransactionImportRow extends BankTransactionImportDto {
+/** Stan wiersza na stronie importu (poza danymi z backendu). */
+export interface ImportRowState {
   _rowKey: string;
+  /** W „Do sprawdzenia” - ustalane raz po wczytaniu (`prepareReview`), „Dalej” / „Pomiń” zdejmuje. */
+  review: boolean;
+  /** Zaznaczony do zapisu. */
+  selected: boolean;
+  /** Zapisany w tym imporcie (`exists` = też true). */
+  savedNow: boolean;
+  /** Powód nieudanego zapisu - wiersz wraca do „Do sprawdzenia” jako niezapisany. */
+  saveError: string | null;
+}
+
+export interface BankTransactionImportRow extends BankTransactionImportDto, ImportRowState {
   transactionCategory: TransactionCategoryDto | null;
 }
 
-export interface PurchaseImportRow extends PurchaseImportDto {
-  _rowKey: string;
-}
+export interface PurchaseImportRow extends PurchaseImportDto, ImportRowState {}
 
 export type BankCsvImportStatus = 'idle' | 'uploading' | 'polling' | 'ready' | 'error';
 

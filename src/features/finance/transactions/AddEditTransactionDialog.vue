@@ -7,7 +7,6 @@
   import { computed, ref, watch } from 'vue';
   import moment from 'moment';
   import { useToast } from 'primevue/usetoast';
-  import { useQueryClient } from '@tanstack/vue-query';
   import { useFirmsStore } from '@/stores/firms';
   import { useUsersStore } from '@/stores/users';
   import { useMediaQuery } from '@/composables/useMediaQuery';
@@ -24,7 +23,6 @@
   import QuickAddTransactionDialogs from '@/features/finance/transactions/QuickAddTransactionDialogs.vue';
   import NamedEntityAutoComplete from '@/features/finance/_shared/NamedEntityAutoComplete.vue';
   import { UtilsService } from '@/service/UtilsService';
-  import { financeKeys } from '@/features/finance/_shared/queryKeys';
   import {
     useTransactionCategoriesQuery,
     useTransactionLabelsQuery,
@@ -35,6 +33,11 @@
   } from '@/features/finance/transactions/queries/useTransactionsMutations';
   import { resolveTransactionCategory } from '@/features/finance/transactions/transactionEnrichment';
   import { useQuickAddTransactionDictionaries } from '@/features/finance/transactions/useQuickAddTransactionDictionaries';
+  import {
+    rememberRecentLabels,
+    sortLabelsByRecent,
+    useCategorySuggestions,
+  } from '@/features/finance/transactions/useCategorySuggestions';
 
   const props = defineProps<{
     visible: boolean;
@@ -48,12 +51,10 @@
 
   const PILL_COUNT = 6;
   const KEEP_OPEN_KEY = 'transactionFormAddAnother';
-  const RECENT_LABELS_KEY = 'recentTransactionLabels';
 
   const firmStore = useFirmsStore();
   const usersStore = useUsersStore();
   const toast = useToast();
-  const queryClient = useQueryClient();
   const isMd = useMediaQuery('(min-width: 768px)');
   const categoriesQuery = useTransactionCategoriesQuery();
   const labelsQuery = useTransactionLabelsQuery();
@@ -81,86 +82,21 @@
 
   watch(keepOpen, v => localStorage.setItem(KEEP_OPEN_KEY, String(v)));
 
-  // --- Etykiety: ostatnio używane na początku ---
+  // --- Etykiety (ostatnio używane na początku) i kategorie (rodzaj + najczęstsze dla firmy) ---
 
-  function recentLabelIds(): number[] {
-    try {
-      return JSON.parse(localStorage.getItem(RECENT_LABELS_KEY) ?? '[]');
-    } catch {
-      return [];
-    }
-  }
+  const labelOptions = computed(() => sortLabelsByRecent(labelsQuery.data.value ?? []));
 
-  const labelOptions = computed(() => {
-    const all = labelsQuery.data.value ?? [];
-    const recent = recentLabelIds();
-    return [
-      ...recent.map(id => all.find(l => l.id === id)).filter((l): l is NonNullable<typeof l> => !!l),
-      ...all.filter(l => !recent.includes(l.id)).sort((a, b) => a.name.localeCompare(b.name, 'pl')),
-    ];
-  });
-
-  // --- Kategorie: rodzaj + najczęstsze dla firmy ---
-
-  const typeCategories = computed(() =>
-    categories.value
-      .filter(c => (c.type ?? 'EXPENSE') === flow.value)
-      .sort((a, b) => a.name.localeCompare(b.name, 'pl'))
+  const {
+    typeCategories,
+    pillCategories,
+    firmHasHistory,
+    refresh: refreshSuggestions,
+  } = useCategorySuggestions(
+    flow,
+    computed(() => selectedFirm.value?.id ?? null),
+    selectedCategory,
+    PILL_COUNT
   );
-
-  /** Transakcje z cache (wszystkie pobrane okresy), bez powtórzeń. */
-  function cachedTransactions(): BankTransaction[] {
-    const byId = new Map<number, BankTransaction>();
-    for (const [, data] of queryClient.getQueriesData<unknown>({ queryKey: financeKeys.transactions.all() })) {
-      if (!Array.isArray(data)) continue;
-      for (const item of data as BankTransaction[]) {
-        if (item && typeof item === 'object' && 'transactionDate' in item) byId.set(item.id, item);
-      }
-    }
-    return [...byId.values()];
-  }
-
-  const cacheVersion = ref(0);
-
-  const frequentForFirm = computed(() => {
-    void cacheVersion.value;
-    const firmId = selectedFirm.value?.id ?? null;
-    const counts = new Map<number, number>();
-    const overall = new Map<number, number>();
-    for (const t of cachedTransactions()) {
-      const id = t.transactionCategory?.id;
-      if (id === undefined) continue;
-      overall.set(id, (overall.get(id) ?? 0) + 1);
-      if (firmId !== null && t.idFirm === firmId) counts.set(id, (counts.get(id) ?? 0) + 1);
-    }
-    return { firmIds: rank(counts), overallIds: rank(overall) };
-  });
-
-  function rank(map: Map<number, number>) {
-    return [...map.entries()].sort((a, b) => b[1] - a[1]).map(([id]) => id);
-  }
-
-  const firmHasHistory = computed(() =>
-    frequentForFirm.value.firmIds.some(id => typeCategories.value.some(c => c.id === id))
-  );
-
-  /** Pigułki: najpierw najczęstsze dla firmy, potem najczęstsze w ogóle, potem alfabetycznie; wybrana zawsze widoczna. */
-  const pillCategories = computed(() => {
-    const ordered: TransactionCategoryDto[] = [];
-    const add = (c: TransactionCategoryDto | undefined) => {
-      if (c && !ordered.some(o => o.id === c.id)) ordered.push(c);
-    };
-    const byId = (id: number) => typeCategories.value.find(c => c.id === id);
-    frequentForFirm.value.firmIds.forEach(id => add(byId(id)));
-    frequentForFirm.value.overallIds.forEach(id => add(byId(id)));
-    typeCategories.value.forEach(add);
-    const pills = ordered.slice(0, PILL_COUNT);
-    const selected = selectedCategory.value;
-    if (selected && (selected.type ?? 'EXPENSE') === flow.value && !pills.some(p => p.id === selected.id)) {
-      pills.push(selected);
-    }
-    return pills;
-  });
 
   const moreCategoryId = computed({
     get: () => selectedCategory.value?.id ?? null,
@@ -206,7 +142,7 @@
     v => {
       if (!v) return;
       if (firmStore.firms.length === 0) void firmStore.getFirmsFromDb();
-      cacheVersion.value++;
+      refreshSuggestions();
       if (props.editTransaction) fillFromTransaction(props.editTransaction);
       else resetForm();
     },
@@ -291,12 +227,11 @@
         await createMutation.mutateAsync(payload);
         toast.add({ severity: 'success', summary: 'Dodano', detail: 'Transakcja dodana.', life: 3000 });
       }
-      const recent = [...selectedLabelIds.value, ...recentLabelIds()];
-      localStorage.setItem(RECENT_LABELS_KEY, JSON.stringify([...new Set(recent)].slice(0, 10)));
+      rememberRecentLabels(selectedLabelIds.value);
       emit('saved');
       if (keepOpen.value && !isEdit.value) {
         resetForm(true);
-        cacheVersion.value++;
+        refreshSuggestions();
       } else {
         close();
       }

@@ -41,6 +41,7 @@ import PaymentScheduleView from '@/features/finance/payments/PaymentScheduleView
 import PurchasesCurrentView from '@/features/finance/purchases/PurchasesCurrentView.vue';
 import TransactionsView from '@/features/finance/transactions/TransactionsView.vue';
 import TransactionsDashboardView from '@/features/finance/transactions/TransactionsDashboardView.vue';
+import CsvImportView from '@/features/finance/transactions/import/CsvImportView.vue';
 import PurchasesView from '@/features/finance/purchases/PurchasesView.vue';
 import PurchaseView from '@/features/finance/purchases/PurchaseView.vue';
 import CardsView from '@/features/finance/cards/CardsView.vue';
@@ -399,6 +400,12 @@ const routes = [
     component: TransactionsView,
     meta: { mobileModuleBar: true },
     props: true,
+  },
+  {
+    path: '/finance/transactions/import',
+    name: 'TransactionsImport',
+    component: CsvImportView,
+    meta: { mobileModuleBar: true, mobileFormPage: true },
   },
   {
     path: '/finance/transactions/analysis',
