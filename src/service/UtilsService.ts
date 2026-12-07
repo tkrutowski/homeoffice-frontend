@@ -191,6 +191,16 @@ export const UtilsService = {
     return moment(value).format('DD.MM.YYYY');
   },
 
+  /** Wartości z danych wstawiane do `v-html` (np. `msg` w `ConfirmationDialog`). */
+  escapeHtml(text: string): string {
+    return text
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  },
+
   getTypesForDevice() {
     void queryClient.prefetchQuery({
       queryKey: deviceKeys.devices.list(),

@@ -17,15 +17,12 @@ import { useAuthorizationStore } from '@/stores/authorization';
 import { UtilsService } from '@/service/UtilsService';
 import { useDevicesListQuery } from '@/features/device/devices/queries/useDevicesQueries';
 import { useComputersListQuery } from '@/features/device/computers/queries/useComputersQueries';
+import { daysUntil, EXPIRING_DAYS } from '@/features/device/devices/deviceStatus';
 
 const UNCATEGORIZED = 'Inne';
 const MAX_COMPUTERS = 8;
 const MAX_RECENT_PURCHASES = 5;
 const MAX_RECENT_CHANGES = 5;
-/** Ile dni przed końcem gwarancji / ubezpieczenia urządzenie trafia do „Wymaga uwagi”. */
-const EXPIRING_DAYS = 90;
-const DAY_MS = 24 * 60 * 60 * 1000;
-
 /** Typy urządzeń scalane w jedną serię „Inne” na wykresie kosztów. */
 export const CHART_CATEGORIES_MERGED_INTO_OTHER = ['Konsola', 'Kamery', 'RTV'] as const;
 
@@ -70,17 +67,6 @@ function buildCategoryAggregates(devices: Device[]): CategoryAggregate[] {
       const palette = CATEGORY_COLORS[index % CATEGORY_COLORS.length];
       return { ...item, colorClass: palette.text, barColorClass: palette.bar };
     });
-}
-
-/** Pełne dni od dziś do `date` (0 = dziś, ujemne = minęło). */
-function daysUntil(date: Date | null, today: Date): number | null {
-  if (!date) return null;
-  const end = new Date(date);
-  if (Number.isNaN(end.getTime())) return null;
-  end.setHours(0, 0, 0, 0);
-  const start = new Date(today);
-  start.setHours(0, 0, 0, 0);
-  return Math.round((end.getTime() - start.getTime()) / DAY_MS);
 }
 
 /** Aktywne urządzenia, którym w ciągu `EXPIRING_DAYS` dni kończy się gwarancja albo ubezpieczenie. */

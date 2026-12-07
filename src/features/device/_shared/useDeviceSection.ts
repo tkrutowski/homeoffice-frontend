@@ -30,7 +30,7 @@ export const DEVICE_SECTION_LINKS: DeviceSectionLink[] = [
     section: 'devices',
     label: 'Urządzenia',
     icon: 'pi-mobile',
-    to: { name: 'DevicesGrid' },
+    to: { name: 'Devices' },
     can: a => a.hasAccessDevice,
   },
   {
@@ -52,7 +52,7 @@ export function useDeviceSection() {
   const route = useRoute();
   return computed<DeviceSection | null>(() => {
     if (route.path.startsWith('/homedevice')) return 'dashboard';
-    if (route.path.startsWith('/devices/device')) return 'devices';
+    if (route.path.startsWith('/devices/device') || route.path.startsWith('/devices/all')) return 'devices';
     if (route.path.startsWith('/devices/computer')) return 'computers';
     return null;
   });

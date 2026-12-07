@@ -65,8 +65,7 @@ import UsersView from '@/features/admin/users/UsersView.vue';
 
 //DEVICE
 import DevicesHomeView from '@/features/device/home/DeviceHomeView.vue';
-import DevicesGridView from '@/features/device/devices/DevicesGridView.vue';
-import DevicesListView from '@/features/device/devices/DevicesListView.vue';
+import DevicesView from '@/features/device/devices/DevicesView.vue';
 import DeviceView from '@/features/device/devices/DeviceView.vue';
 import ComputersView from '@/features/device/computers/ComputersView.vue';
 
@@ -444,17 +443,13 @@ const routes = [
     meta: { mobileModuleBar: true },
   },
   {
-    path: '/devices/device/grid',
-    name: 'DevicesGrid',
-    component: DevicesGridView,
+    path: '/devices/all',
+    name: 'Devices',
+    component: DevicesView,
     meta: { mobileModuleBar: true },
   },
-  {
-    path: '/devices/device/list',
-    name: 'DevicesList',
-    component: DevicesListView,
-    meta: { mobileModuleBar: true },
-  },
+  { path: '/devices/device/grid', redirect: { name: 'Devices' } },
+  { path: '/devices/device/list', redirect: { name: 'Devices' } },
   {
     path: '/devices/device/:isEdit/:deviceId',
     name: 'Device',

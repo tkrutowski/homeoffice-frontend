@@ -10,7 +10,7 @@
 <template>
   <DashboardSection title="Ostatnie zakupy">
     <template #aside>
-      <router-link :to="{ name: 'DevicesList' }" class="text-[13px] font-semibold text-primary">
+      <router-link :to="{ name: 'Devices' }" class="text-[13px] font-semibold text-primary">
         Wszystkie urządzenia ›
       </router-link>
     </template>
@@ -21,7 +21,7 @@
       <router-link
         v-for="item in purchases"
         :key="item.id"
-        :to="{ name: 'Device', params: { isEdit: 'true', deviceId: item.id } }"
+        :to="{ query: { device: item.id } }"
         class="flex min-h-11 items-center gap-3 border-t border-surface-100 py-2 hover:bg-surface-50 dark:border-surface-800 dark:hover:bg-surface-800"
       >
         <span class="flex min-w-0 flex-1 flex-col">

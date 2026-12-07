@@ -1,3 +1,4 @@
+import { UtilsService } from '@/service/UtilsService';
 import { computed } from 'vue';
 import { useFirmsStore } from '@/stores/firms';
 import { useCardsListQuery } from '@/features/finance/cards/queries/useCardsQueries';
@@ -29,5 +30,4 @@ export const purchasesLabel = (n: number) =>
   n === 1 ? '1 zakup' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? `${n} zakupy` : `${n} zakupów`;
 
 /** Tekst do `v-html` (okna potwierdzenia) - nazwy zakupów to dane użytkownika. */
-export const escapeHtml = (text: string) =>
-  text.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] ?? c);
+export const escapeHtml = (text: string) => UtilsService.escapeHtml(text);

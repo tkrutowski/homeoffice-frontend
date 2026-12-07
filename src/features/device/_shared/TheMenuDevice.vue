@@ -11,6 +11,7 @@
   import DeviceMobileTopBar from '@/features/device/_shared/DeviceMobileTopBar.vue';
   import DeviceBottomNav from '@/features/device/_shared/DeviceBottomNav.vue';
   import DeviceMoreSheet from '@/features/device/_shared/DeviceMoreSheet.vue';
+  import DeviceDetailsPanel from '@/features/device/devices/DeviceDetailsPanel.vue';
 
   /**
    * Nawigacja Urządzeń. Telefon (< md): górny pasek modułu + dolna nawigacja + arkusz „Więcej” (meta `mobileModuleBar`).
@@ -52,6 +53,7 @@
     <DeviceBottomNav class="md:hidden" @more="showMoreSheet = true" />
   </template>
   <DeviceMoreSheet v-model:visible="showMoreSheet" />
+  <DeviceDetailsPanel />
 
   <div
     class="relative hidden h-15 items-stretch gap-3 border-b border-surface-200 bg-surface-0 px-4 md:flex lg:px-8 dark:border-surface-700 dark:bg-surface-900"

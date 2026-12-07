@@ -24,7 +24,7 @@
         label: 'Wartość aktywnych',
         value: `${UtilsService.formatCurrency(s.activeValue)}`,
         sub: plural(s.activeCount, 'urządzenie', 'urządzenia', 'urządzeń'),
-        to: { name: 'DevicesGrid' },
+        to: { name: 'Devices' },
       },
       {
         label: 'Komputery',
@@ -37,13 +37,13 @@
         value: String(s.underWarranty),
         sub: s.warrantyEnding > 0 ? `${s.warrantyEnding} kończy się w ciągu 90 dni` : 'nic się wkrótce nie kończy',
         warn: s.warrantyEnding > 0,
-        to: { name: 'DevicesList' },
+        to: { name: 'Devices', query: { warranty: s.warrantyEnding > 0 ? 'ENDING' : 'VALID' } },
       },
       {
         label: `Zakupy w ${s.year}`,
         value: `${UtilsService.formatCurrency(s.yearValue)}`,
         sub: `${plural(s.yearCount, 'urządzenie', 'urządzenia', 'urządzeń')} · w ${s.year - 1}: ${UtilsService.formatCurrency(s.previousYearValue)}`,
-        to: { name: 'DevicesList' },
+        to: { name: 'Devices', query: { year: s.year } },
       },
     ];
   });

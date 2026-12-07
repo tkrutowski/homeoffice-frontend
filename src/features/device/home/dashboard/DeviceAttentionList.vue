@@ -26,10 +26,8 @@
     to: RouteLocationRaw;
   }
 
-  const deviceRoute = (deviceId: number): RouteLocationRaw => ({
-    name: 'Device',
-    params: { isEdit: 'true', deviceId },
-  });
+  // Sam parametr - karta urządzenia otwiera się nad Tablicą.
+  const deviceRoute = (deviceId: number): RouteLocationRaw => ({ query: { device: deviceId } });
 
   const daysLabel = (days: number) =>
     days === 0 ? 'dziś' : `za ${days} ${UtilsService.pluralPl(days, 'dzień', 'dni', 'dni')}`;

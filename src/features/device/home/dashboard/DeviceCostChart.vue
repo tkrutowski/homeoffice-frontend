@@ -1,5 +1,6 @@
 <script setup lang="ts">
   import { computed, ref, watch } from 'vue';
+  import { useRouter } from 'vue-router';
   import { UtilsService } from '@/service/UtilsService';
   import { useTheme } from '@/composables/useTheme';
   import DashboardSection from '@/features/device/home/dashboard/DashboardSection.vue';
@@ -31,6 +32,13 @@
   }
 
   const { isDark } = useTheme();
+  const router = useRouter();
+
+  /** Klik w rok → spis urządzeń kupionych w tym roku. */
+  function openYear(_event: unknown, elements: { index: number }[]) {
+    const year = props.chartData.labels[elements[0]?.index ?? -1];
+    if (year) void router.push({ name: 'Devices', query: { year } });
+  }
 
   const data = computed(() => ({
     labels: props.chartData.labels,
@@ -52,6 +60,7 @@
     return {
       responsive: true,
       maintainAspectRatio: false,
+      onClick: openYear,
       interaction: { mode: 'index' as const, intersect: false },
       plugins: {
         legend: { display: false },
@@ -127,7 +136,9 @@
         </button>
       </div>
       <Chart :key="`${kind}-${isDark}`" :type="kind" :data="data" :options="options" class="h-64 w-full md:h-72" />
-      <p class="text-xs text-surface-600 dark:text-surface-400">Konsola, Kamery i RTV są w „Inne”.</p>
+      <p class="text-xs text-surface-600 dark:text-surface-400">
+        Klik w rok otwiera urządzenia z tego roku. Konsola, Kamery i RTV są w „Inne”.
+      </p>
     </template>
     <p v-else class="text-sm text-surface-600 dark:text-surface-400">Brak urządzeń z datą zakupu.</p>
   </DashboardSection>
