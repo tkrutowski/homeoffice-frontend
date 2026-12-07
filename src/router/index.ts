@@ -454,7 +454,7 @@ const routes = [
     path: '/devices/device/:isEdit/:deviceId',
     name: 'Device',
     component: DeviceView,
-    meta: { mobileModuleBar: true },
+    meta: { mobileModuleBar: true, mobileFormPage: true },
     props: true,
   },
   {

@@ -3,6 +3,13 @@ import { useAuthorizationStore } from '../stores/authorization';
 import type { AxiosInstance, InternalAxiosRequestConfig } from 'axios';
 import axios from 'axios';
 import router from '../router';
+
+declare module 'axios' {
+  interface AxiosRequestConfig {
+    /** Błąd 403 tylko odrzuca obietnicę - bez przejścia na stronę „Brak dostępu” (np. sprzątanie plików). */
+    silentForbidden?: boolean;
+  }
+}
 import { EC2_CONTROL_ENABLED } from '@/config/ec2';
 
 /** Timeout żądań (ms). Gdy EC2 jest wyłączony, requesty wiszą w pending – po tym czasie dostajemy błąd i przekierowanie na 503. */
@@ -130,7 +137,7 @@ apiClient.interceptors.response.use(
       });
     }
     // FORBIDDEN
-    else if (error.response?.status === 403) {
+    else if (error.response?.status === 403 && !error.config?.silentForbidden) {
       console.log('Forbidden (403)', error);
       router.push({
         name: 'Error403',

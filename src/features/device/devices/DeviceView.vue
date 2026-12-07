@@ -1,8 +1,17 @@
 <script setup lang="ts">
-  import { useRoute } from 'vue-router';
+  import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+  import moment from 'moment';
+  import { useRoute, useRouter } from 'vue-router';
+  import { useToast } from 'primevue/usetoast';
+  import type { AxiosError } from 'axios';
+  import TheMenuDevice from '@/features/device/_shared/TheMenuDevice.vue';
+  import MainPageShell from '@/components/layout/MainPageShell.vue';
+  import AddFirmDialog from '@/components/share/AddFirmDialog.vue';
+  import NamedEntityAutoComplete from '@/features/finance/_shared/NamedEntityAutoComplete.vue';
   import { useFirmsStore } from '@/stores/firms';
-  import { useFilesStore } from '@/stores/files';
-  import { computed, onMounted, ref, watch } from 'vue';
+  import { useAuthorizationStore } from '@/stores/authorization';
+  import type { Firm } from '@/types/Firm';
+  import type { Device, DeviceType } from '@/features/device/devices/types';
   import { cloneDevice } from '@/features/device/_shared/cloneEntities';
   import { useDeviceQuery, useDeviceTypesQuery } from '@/features/device/devices/queries/useDevicesQueries';
   import {
@@ -10,98 +19,43 @@
     useCreateDeviceTypeMutation,
     useUpdateDeviceMutation,
   } from '@/features/device/devices/queries/useDevicesMutations';
-  import OfficeButton from '@/components/OfficeButton.vue';
-  import router from '@/router';
-  import IconButton from '@/components/OfficeIconButton.vue';
-  import OfficeIconButton from '@/components/OfficeIconButton.vue';
-  import { useToast } from 'primevue/usetoast';
-  import AddDialog from '@/components/AddDialog.vue';
-  import type { Device } from '@/features/device/devices/types';
-  import type { Firm } from '@/types/Firm';
-  import TheMenuDevice from '@/features/device/_shared/TheMenuDevice.vue';
-  import MainPageShell from '@/components/layout/MainPageShell.vue';
-  import moment from 'moment/moment';
+  import { useComputersListQuery } from '@/features/device/computers/queries/useComputersQueries';
+  import { computersByDeviceId, daysUntil } from '@/features/device/devices/deviceStatus';
   import { UtilsService } from '@/service/UtilsService';
-  import type { AxiosError } from 'axios';
-  import type { DataTableRowClickEvent, DataTableRowReorderEvent } from 'primevue';
-  import ConfirmationDialog from '@/components/ConfirmationDialog.vue';
-  import AddMultipleDialog from '@/components/AddMultipleDialog.vue';
-  import { FileService } from '@/service/FileService.ts';
-  import type { FileInfo } from '@/types/FileInfo.ts';
-  import ButtonOutlined from '@/components/ButtonOutlined.vue';
-  import FileUrlsPreviewDialog from '@/components/FileUrlsPreviewDialog.vue';
+  import DeviceThumb from '@/features/device/devices/DeviceThumb.vue';
+  import DeviceActions from '@/features/device/devices/DeviceActions.vue';
+  import DeviceFilesField from '@/features/device/devices/form/DeviceFilesField.vue';
+  import DeviceParamsField from '@/features/device/devices/form/DeviceParamsField.vue';
+  import {
+    duplicateParamKeys,
+    paramRow,
+    paramsToMap,
+    type ParamRow,
+  } from '@/features/device/devices/form/deviceParams';
 
-  const firmStore = useFirmsStore();
-  const filesStore = useFilesStore();
+  /** Formularz urządzenia (nowe i edycja). Pasek zapisu na dole; na telefonie własny nagłówek „←”. */
   const route = useRoute();
-
+  const router = useRouter();
   const toast = useToast();
+  const firmStore = useFirmsStore();
+  const authorizationStore = useAuthorizationStore();
 
-  const isEdit = ref<boolean>(route.params.isEdit === 'true');
-  const routeDeviceId = computed(() => Number(route.params.deviceId as string));
+  const isEdit = computed(() => route.params.isEdit === 'true');
+  const deviceId = computed(() => Number(route.params.deviceId));
 
-  const { data: deviceData, isFetching: loadingDevice } = useDeviceQuery(
-    routeDeviceId,
-    computed(() => isEdit.value)
-  );
-  const { data: typesData, isFetching: loadingDeviceTypes } = useDeviceTypesQuery();
-  const devicesTypes = computed(() => typesData.value ?? []);
+  const deviceQuery = useDeviceQuery(deviceId, isEdit);
+  const typesQuery = useDeviceTypesQuery();
+  const computersQuery = useComputersListQuery(computed(() => authorizationStore.hasAccessComputer));
+  const createMutation = useCreateDeviceMutation();
+  const updateMutation = useUpdateDeviceMutation();
+  const createTypeMutation = useCreateDeviceTypeMutation();
 
-  const createDeviceMutation = useCreateDeviceMutation();
-  const updateDeviceMutation = useUpdateDeviceMutation();
-  const createDeviceTypeMutation = useCreateDeviceTypeMutation();
-
-  //
-  //AUTO COMPLETE FIRM
-  //
-  const filteredFirms = ref<Firm[]>([]);
-  const searchFirm = (event: { query: string }) => {
-    filteredFirms.value = firmStore.firms.filter((firm: Firm) => {
-      return firm.name.toLowerCase().includes(event.query.toLowerCase());
-    });
-  };
-  const warrantyDateLeft = computed(() => {
-    if (device.value.warrantyEndDate) {
-      const today = moment(); // dzisiejsza data
-      const futureDate = moment(device.value.warrantyEndDate); // odległa data (w formacie 'YYYY-MM-DD')
-      const yearsRemaining = futureDate.diff(today, 'years');
-      const futureDateWithoutYears = today.add(yearsRemaining, 'years');
-      const daysRemaining = futureDate.diff(futureDateWithoutYears, 'days');
-      if (yearsRemaining < 0 || daysRemaining < 0) {
-        return 'Gwarancja się skończyła.';
-      }
-      if (yearsRemaining === 0) {
-        return `${daysRemaining} dni.`;
-      }
-      return `${yearsRemaining} lat(a) i ${daysRemaining} dni.`;
-    }
-    return 'Brak gwarancji.';
-  });
-  // INSURANCE DATE
-  const insuranceDateLeft = computed(() => {
-    const today = moment(); // dzisiejsza data
-    if (device.value.insuranceEndDate) {
-      const futureDate = moment(device.value.insuranceEndDate);
-      const yearsRemaining = futureDate.diff(today, 'years');
-      const futureDateWithoutYears = today.add(yearsRemaining, 'years');
-      const daysRemaining = futureDate.diff(futureDateWithoutYears, 'days');
-      if (yearsRemaining < 0 || daysRemaining < 0) {
-        return 'Ubezpieczenie się skończyło.';
-      }
-      if (yearsRemaining === 0) {
-        return `${daysRemaining} dni.`;
-      }
-      return `${yearsRemaining} lat(a) i ${daysRemaining} dni.`;
-    }
-    return 'Brak ubezpieczenia.';
-  });
-
-  const device = ref<Device>({
+  const emptyDevice = (): Device => ({
     id: 0,
     deviceType: null,
     firm: null,
     name: '',
-    purchaseDate: null,
+    purchaseDate: new Date(),
     purchaseAmount: 0,
     sellDate: null,
     sellAmount: 0,
@@ -109,769 +63,468 @@
     insuranceEndDate: null,
     otherInfo: '',
     activeStatus: 'ACTIVE',
+    details: new Map(),
     imageUrl: '',
-    details: new Map<string, string>(),
     files: [],
   });
 
-  const btnShowBusy = ref<boolean>(false);
-  const btnSaveDisabled = ref<boolean>(false);
+  /** Cały zapis: wgrywanie plików i zapis urządzenia. */
+  const saving = ref(false);
+  const device = ref<Device>(emptyDevice());
+  const params = ref<ParamRow[]>([]);
+  const submitted = ref(false);
+  const showSale = ref(false);
+  const filesField = ref<InstanceType<typeof DeviceFilesField> | null>(null);
 
-  const isSaveBtnDisabled = computed(() => {
-    return loadingDevice.value || loadingDeviceTypes.value || firmStore.loadingFirms || btnSaveDisabled.value;
-  });
-
-  //
-  //SAVE
-  //
-  function saveDevice() {
-    submitted.value = true;
-    if (isEdit.value) {
-      editDevice();
-    } else {
-      newDevice();
-    }
+  function fill(source: Device) {
+    device.value = source;
+    params.value = [...source.details.entries()].map(([key, value]) => paramRow(key, value));
+    showSale.value = !!source.sellDate;
+    submitted.value = false;
   }
 
-  //
-  //---------------------------------------------------------NEW DEVICE----------------------------------------------
-  //
-  async function newDevice() {
-    console.log('newDevice()');
-    if (isNotValid()) {
-      showError('Uzupełnij brakujące elementy');
-    } else {
-      btnSaveDisabled.value = true;
-      btnShowBusy.value = true;
-      await createDeviceMutation
-        .mutateAsync(device.value)
-        .then(() => {
-          toast.add({
-            severity: 'success',
-            summary: 'Potwierdzenie',
-            detail: 'Zapisano urządzenie: ' + device.value?.name,
-            life: 3000,
-          });
-          btnShowBusy.value = false;
-          setTimeout(() => {
-            resetForm();
-          }, 1000);
-        })
-        .catch((reason: AxiosError) => {
-          toast.add({
-            severity: 'error',
-            summary: reason.message,
-            detail: 'Błąd podczas dodawania urządzenia.',
-            life: 3000,
-          });
-        })
-        .finally(() => {
-          btnSaveDisabled.value = false;
-          btnShowBusy.value = false;
-          submitted.value = false;
-        });
-    }
-  }
-
-  //
-  //-----------------------------------------------------EDIT DEVICE------------------------------------------------
-  //
-  async function editDevice() {
-    if (isNotValid()) {
-      showError('Uzupełnij brakujące elementy');
-    } else {
-      btnSaveDisabled.value = true;
-      console.log('editDevice()');
-      await updateDeviceMutation
-        .mutateAsync(device.value)
-        .then(() => {
-          toast.add({
-            severity: 'success',
-            summary: 'Potwierdzenie',
-            detail: 'Zaaktualizowano urządzenie: ' + device.value?.name,
-            life: 3000,
-          });
-          setTimeout(() => {
-            router.go(-1);
-          }, 3000);
-        })
-        .catch(err => {
-          console.log(err);
-          toast.add({
-            severity: 'error',
-            summary: 'Błąd',
-            detail: 'Błąd podczas edycji urządzenia.',
-            life: 3000,
-          });
-        })
-        .finally(() => {
-          btnSaveDisabled.value = false;
-          btnShowBusy.value = false;
-          submitted.value = false;
-        });
-    }
-  }
-
-  //---------------------------------------------MOUNTED--------------------------------------------
-  onMounted(async () => {
-    console.log('onMounted GET');
-    btnSaveDisabled.value = true;
-    if (firmStore.firms.length === 0) await firmStore.getFirmsFromDb();
-    isEdit.value = route.params.isEdit === 'true';
-    const deviceId = Number(route.params.deviceId as string);
-    if (!isEdit.value && deviceId === 0) {
-      console.log('onMounted NEW DEVICE');
-    } else {
-      console.log('onMounted EDIT DEVICE');
-    }
-    btnSaveDisabled.value = false;
-  });
-
+  // Inne urządzenie w tym samym komponencie (np. „Dodaj” podczas edycji) - czysty formularz.
+  let filledFor = '';
   watch(
-    () => deviceData.value,
-    data => {
-      if (isEdit.value && data) {
-        device.value = cloneDevice(data);
+    () => [route.params.isEdit, route.params.deviceId, deviceQuery.data.value] as const,
+    () => {
+      if (route.name !== 'Device') return;
+      const key = `${route.params.isEdit}-${route.params.deviceId}`;
+      if (key !== filledFor) {
+        if (!saving.value) filesField.value?.discardUploads();
+        filledFor = '';
+        fill(emptyDevice());
+        if (!isEdit.value) filledFor = key;
+      }
+      // Dane z serwera wstawiamy raz - odświeżenie w tle nie może nadpisać wpisanych zmian.
+      const data = deviceQuery.data.value;
+      if (isEdit.value && filledFor !== key && data?.id === deviceId.value) {
+        fill(cloneDevice(data));
+        filledFor = key;
       }
     },
     { immediate: true }
   );
 
-  //
-  //--------------------------------------------------DEVICE TYPE
-  //
-  const showAddDeviceTypeModal = ref(false);
+  const loading = computed(() => isEdit.value && device.value.id !== deviceId.value);
 
-  async function saveDeviceType(name: string) {
-    console.log('in1: ', name);
-    showAddDeviceTypeModal.value = false;
-    if (name.length === 0) {
-      showError('Uzupełnij brakujące elementy');
-    } else {
-      await createDeviceTypeMutation
-        .mutateAsync({ id: 0, name: name })
-        .then(() => {
-          toast.add({
-            severity: 'success',
-            summary: 'Potwierdzenie',
-            detail: 'Dodano rodzaj urządzenia: ' + name,
-            life: 5000,
-          });
-        })
-        .catch((reason: AxiosError) => {
-          toast.add({
-            severity: 'error',
-            summary: reason.message,
-            detail: 'Nie dodano rodzaju urządzenia: ' + name,
-            life: 5000,
-          });
-        });
-    }
-  }
-
-  //
-  //------------------------------------------------ERROR----------------------------------------------------------
-  //
-  const submitted = ref(false);
-
-  const showError = (msg: string) => {
-    toast.add({
-      severity: 'error',
-      summary: 'Błąd',
-      detail: msg,
-      life: 5000,
-    });
-  };
-  const isNotValid = () => {
-    return (
-      showErrorName() ||
-      showErrorPurchaseDate() ||
-      showErrorPurchaseAmount() ||
-      showErrorDeviceType() ||
-      showErrorFirm()
-    );
-  };
-  const showErrorName = () => {
-    return submitted.value && device.value.name.length === 0;
-  };
-  const showErrorFirm = () => {
-    return submitted.value && (!device.value.firm || device.value.firm.id === 0);
-  };
-  const showErrorPurchaseDate = () => {
-    return submitted.value && !device.value.purchaseDate;
-  };
-  const showErrorPurchaseAmount = () => {
-    return submitted.value && device.value.purchaseAmount <= 0;
-  };
-  const showErrorDeviceType = () => {
-    return submitted.value && !device.value.deviceType;
-  };
-
-  function resetForm() {
-    device.value = {
-      id: 0,
-      deviceType: null,
-      firm: null,
-      name: '',
-      purchaseDate: null,
-      purchaseAmount: 0,
-      sellDate: null,
-      sellAmount: 0,
-      warrantyEndDate: null,
-      insuranceEndDate: null,
-      otherInfo: '',
-      activeStatus: 'ACTIVE',
-      details: new Map<string, string>(),
-      imageUrl: '',
-      files: [],
-    };
-    submitted.value = false;
-    btnSaveDisabled.value = false;
-  }
-
-  //
-  //--------------------------------------------------DETAILS
-  //
-  const showAddDetailsModal = ref<boolean>(false);
-  const showAddMultipleDetailsModal = ref<boolean>(false);
-
-  const onRowReorder = (event: DataTableRowReorderEvent) => {
-    console.log('onRowReorder', event);
-    device.value.details = new Map<string, string>([...event.value]);
-  };
-
-  //DELETE
-  const showDeleteConfirmationDialog = ref<boolean>(false);
-  const tempDetail = ref<string[]>([]);
-  const confirmDelete = (entry: string[]) => {
-    tempDetail.value = entry;
-
-    showDeleteConfirmationDialog.value = true;
-  };
-  const deleteConfirmationMessage = computed(() => {
-    if (tempDetail.value) return `Czy chcesz usunąc wpis: <b>${tempDetail.value[0]} : ${tempDetail.value[1]}</b>?`;
-    return 'No message';
+  onMounted(() => {
+    if (firmStore.firms.length === 0) void firmStore.getFirmsFromDb();
   });
-  const submitDelete = async () => {
-    if (tempDetail.value) {
-      device.value.details.delete(tempDetail.value[0]);
-    }
-    showDeleteConfirmationDialog.value = false;
-  };
-  // ADD
-  const openNew = () => {
-    tempDetail.value = [];
-    showAddMultipleDetailsModal.value = true;
-  };
 
-  async function saveMultipleDetails(keyToAdd: string, valueToAdd: string, close: boolean) {
-    // console.log("keyToAdd, valueToAdd, close", keyToAdd, valueToAdd, close)
-    if (device.value.details.has(keyToAdd)) {
-      toast.add({
-        severity: 'warn',
-        summary: 'Ostrzeżenie',
-        detail: 'Podana watość klucza już istnieje: ' + keyToAdd,
-        life: 6000,
-      });
-    } else {
-      if (close) showAddMultipleDetailsModal.value = false;
-      device.value.details.set(keyToAdd, valueToAdd);
-    }
+  // ===== Daty =====
+  const today = () => new Date();
+  const yesterday = () => moment().subtract(1, 'day').toDate();
+  const isSameDay = (a: Date | null, b: Date) => !!a && moment(a).isSame(b, 'day');
+
+  const warrantyBase = computed(() => moment(device.value.purchaseDate ?? new Date()));
+  const afterYears = (years: number) => warrantyBase.value.clone().add(years, 'years').toDate();
+
+  function endHint(end: Date | null, ended: string): string {
+    const days = daysUntil(end);
+    if (days == null) return '';
+    return days < 0 ? ended : `Zostało ${days} ${UtilsService.pluralPl(days, 'dzień', 'dni', 'dni')}`;
   }
 
-  //EDIT
-  const editIndex = ref<number>(-1);
-  const editDetails = (detail: string[], index: number) => {
-    tempDetail.value = detail;
-    editIndex.value = index;
-    showAddDetailsModal.value = true;
-  };
-
-  async function saveDetails(keyToAdd: string, valueToAdd: string) {
-    // console.log("keyToAdd, valueToAdd", keyToAdd, valueToAdd)
-    showAddDetailsModal.value = false;
-    if (keyToAdd.length === 0 || valueToAdd.length === 0) {
-      showError('Klucz i wartość nie mogą być puste');
-    } else {
-      if (keyToAdd === tempDetail.value[0] || (keyToAdd !== tempDetail.value[0] && editIndex.value === -1)) {
-        device.value.details.set(keyToAdd, valueToAdd);
-      } else {
-        const newMap = new Map<string, string>();
-        let index = 0;
-        device.value.details.delete(tempDetail.value[0]);
-        device.value.details.forEach((value, key) => {
-          if (index === editIndex.value) {
-            newMap.set(keyToAdd, valueToAdd);
-          }
-          newMap.set(key, value);
-          index++;
-        });
-        device.value.details = newMap;
-        editIndex.value = -1;
-      }
-    }
+  // Sprzedane = nieaktywne.
+  function onSellDate(value: unknown) {
+    device.value.sellDate = value instanceof Date ? value : null;
+    if (device.value.sellDate) device.value.activeStatus = 'INACTIVE';
   }
 
-  /////////////////-------------------------------UPLOAD FILE---------------------
-  const showDeleteFileDialog = ref<boolean>(false);
-  const fileToDelete = ref<FileInfo | null>(null);
-  const deleteFileMessage = computed(() => {
-    return fileToDelete.value ? `Czy na pewno chcesz usunąć plik "${fileToDelete.value.name}"?` : '';
-  });
-  const confirmDeleteFile = (file: FileInfo) => {
-    fileToDelete.value = file;
-    showDeleteFileDialog.value = true;
-  };
-  const deleteFile = async () => {
-    if (fileToDelete.value != null && device.value.files && device.value.files.length > 0) {
-      device.value.files = device.value.files.filter(f => f.id !== fileToDelete.value?.id);
-      showDeleteFileDialog.value = false;
-      fileToDelete.value = null;
-    }
-  };
+  // ===== Rodzaj i sklep =====
+  const deviceTypes = computed(() => typesQuery.data.value ?? []);
 
-  const filePreviewVisible = ref(false);
-  const filePreviewStartIndex = ref(0);
-
-  function onFilesRowClick(event: DataTableRowClickEvent) {
-    const file = event.data as FileInfo;
-    if (!device.value.files?.length) return;
-    const idx = device.value.files.findIndex(f => f.id === file.id);
-    filePreviewStartIndex.value = idx >= 0 ? idx : 0;
-    filePreviewVisible.value = true;
-  }
-
-  function openFileUrlInNewTab(url: string) {
-    window.open(url, '_blank', 'noopener,noreferrer');
-  }
-
-  const downloadFile = async (file: FileInfo) => {
+  async function addType(name: string) {
     try {
-      const blob = await filesStore.downloadFileDb('DEVICE_FILES', file.name);
-      const url = window.URL.createObjectURL(blob);
-
-      // Check if file can be displayed in browser
-      const displayableTypes = [
-        'image/jpeg',
-        'image/png',
-        'image/gif',
-        'image/webp',
-        'application/pdf',
-        'text/plain',
-        'text/html',
-      ];
-
-      if (displayableTypes.includes(file.type)) {
-        // Open in new window for displayable types
-        window.open(url, '_blank');
-      } else {
-        // Trigger download for other file types
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = file.name;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-      }
-
-      // Clean up the URL object
-      window.URL.revokeObjectURL(url);
+      device.value.deviceType = (await createTypeMutation.mutateAsync({ id: 0, name })) as DeviceType;
     } catch (error) {
-      console.error('Error downloading file:', error);
-      toast.add({
-        severity: 'error',
-        summary: 'Błąd',
-        detail: 'Nie udało się pobrać pliku.',
-        life: 3000,
-      });
+      showError(error, 'Nie dodano rodzaju urządzenia.');
     }
-  };
+  }
+
+  const showFirmDialog = ref(false);
+  const newFirmName = ref('');
+  function openAddFirm(name: string) {
+    newFirmName.value = name;
+    showFirmDialog.value = true;
+  }
+  async function addFirm(firm: Firm) {
+    showFirmDialog.value = false;
+    try {
+      await firmStore.addFirmDb(firm);
+      device.value.firm = firmStore.firms[firmStore.firms.length - 1] ?? null;
+    } catch (error) {
+      showError(error, 'Nie dodano firmy.');
+    }
+  }
+
+  // ===== Walidacja i zapis =====
+  const errors = computed(() => ({
+    name: !device.value.name.trim(),
+    type: !device.value.deviceType?.id,
+    firm: !device.value.firm?.id,
+    date: !device.value.purchaseDate,
+    amount: !(device.value.purchaseAmount > 0),
+  }));
+  const invalid = (field: keyof typeof errors.value) => submitted.value && errors.value[field];
+
+  function showError(error: unknown, detail: string) {
+    const reason = error as AxiosError<{ message?: string }>;
+    toast.add({ severity: 'error', summary: 'Błąd', detail: reason.response?.data?.message ?? detail, life: 5000 });
+  }
+
+  const ADD_ANOTHER_KEY = 'deviceFormAddAnother';
+  const addAnother = ref(localStorage.getItem(ADD_ANOTHER_KEY) === 'true');
+  watch(addAnother, value => localStorage.setItem(ADD_ANOTHER_KEY, String(value)));
+
+  // Zdjęcie wybrane z jeszcze niewgranego pliku ma adres `blob:` - w polu adresu go nie pokazujemy.
+  const imageFromFile = computed(() => device.value.imageUrl.startsWith('blob:'));
+  const imageAddress = computed({
+    get: () => (imageFromFile.value ? '' : device.value.imageUrl),
+    set: value => (device.value.imageUrl = value ?? ''),
+  });
+  function onFileRemoved(url: string) {
+    if (url.startsWith('blob:') && device.value.imageUrl === url) device.value.imageUrl = '';
+  }
+
+  function goBack() {
+    if ((window.history.state as { back?: unknown } | null)?.back) router.back();
+    else void router.push({ name: 'Devices' });
+  }
+
+  async function save() {
+    if (saving.value) return;
+    submitted.value = true;
+    if (Object.values(errors.value).some(Boolean) || duplicateParamKeys(params.value).length) {
+      toast.add({ severity: 'warn', summary: 'Uzupełnij formularz', life: 4000 });
+      return;
+    }
+    const payload: Device = { ...device.value, details: paramsToMap(params.value) };
+    const field = filesField.value!;
+    saving.value = true;
+    try {
+      const { files, urls } = await field.uploadPending();
+      payload.files = files;
+      payload.imageUrl = urls.get(payload.imageUrl) ?? payload.imageUrl;
+      if (mounted) device.value.imageUrl = payload.imageUrl;
+      if (isEdit.value) await updateMutation.mutateAsync(payload);
+      else await createMutation.mutateAsync(payload);
+    } catch (error) {
+      showError(error, 'Nie zapisano urządzenia.');
+      if (!mounted) field.discardUploads();
+      return;
+    } finally {
+      saving.value = false;
+    }
+    field.keepUploads();
+    toast.add({ severity: 'success', summary: 'Zapisano urządzenie', detail: payload.name, life: 3000 });
+    // Formularz opuszczony w trakcie zapisu - nie ruszamy nawigacji.
+    if (!mounted) return;
+    if (!isEdit.value && addAnother.value) {
+      // Zostają rodzaj, sklep i data - kolejny zakup z tej samej faktury.
+      const { deviceType, firm, purchaseDate } = device.value;
+      fill({ ...emptyDevice(), deviceType, firm, purchaseDate });
+    } else goBack();
+  }
+
+  // Wyjście bez zapisu (Anuluj, „wstecz”, menu). Trwający zapis dokańczamy.
+  let mounted = true;
+  onBeforeUnmount(() => {
+    mounted = false;
+    if (!saving.value) filesField.value?.discardUploads();
+  });
+
+  const actions = ref<InstanceType<typeof DeviceActions> | null>(null);
+  const computer = computed(() => computersByDeviceId(computersQuery.data.value ?? []).get(device.value.id));
+  const title = computed(() => (isEdit.value ? 'Edycja urządzenia' : 'Nowe urządzenie'));
+
+  const cardClass =
+    'flex flex-col gap-3 rounded-xl border border-surface-200 bg-surface-0 p-4 md:p-5 dark:border-surface-700 dark:bg-surface-900';
+  const headingClass = 'text-base font-bold';
+  const labelClass = 'text-sm font-semibold text-surface-700 dark:text-surface-300';
+  const errorClass = 'text-xs text-red-600 dark:text-red-400';
+  const mutedClass = 'text-surface-600 dark:text-surface-400';
 </script>
 
 <template>
-  <AddDialog
-    v-model:visible="showAddDeviceTypeModal"
-    msg="Dodaj rodzaj urządzenia"
-    label1="Nazwa:"
-    @save="saveDeviceType"
-    @cancel="showAddDeviceTypeModal = false"
+  <AddFirmDialog
+    v-model:visible="showFirmDialog"
+    :default-name="newFirmName"
+    @save="addFirm"
+    @cancel="showFirmDialog = false"
   />
-  <AddDialog
-    v-model:visible="showAddDetailsModal"
-    msg="Dodaj szczegóły produktu"
-    label1="Klucz:"
-    label2="Wartość:"
-    :value1="tempDetail.at(0)"
-    :value2="tempDetail.length > 0 ? tempDetail[1] : ''"
-    @save="saveDetails"
-    @cancel="showAddDetailsModal = false"
-  />
-  <AddMultipleDialog
-    v-model:visible="showAddMultipleDetailsModal"
-    msg="Dodaj szczegóły produktu"
-    label1="Klucz:"
-    label2="Wartość:"
-    @save="saveMultipleDetails"
-    @cancel="showAddMultipleDetailsModal = false"
-  />
-  <ConfirmationDialog
-    v-model:visible="showDeleteConfirmationDialog"
-    :msg="deleteConfirmationMessage"
-    label="Usuń"
-    @save="submitDelete"
-    @cancel="showDeleteConfirmationDialog = false"
-  />
-  <ConfirmationDialog
-    v-model:visible="showDeleteFileDialog"
-    :msg="deleteFileMessage"
-    label="Usuń"
-    @save="deleteFile"
-    @cancel="showDeleteFileDialog = false"
-  />
-  <FileUrlsPreviewDialog
-    v-model:visible="filePreviewVisible"
-    :items="device.files ?? []"
-    :initial-index="filePreviewStartIndex"
-  />
+  <DeviceActions ref="actions" @deleted="router.push({ name: 'Devices' })" />
 
   <MainPageShell>
     <template #top>
       <TheMenuDevice />
+      <header
+        class="flex h-14 items-center gap-1 border-b border-surface-200 bg-surface-0 px-2 md:hidden dark:border-surface-700 dark:bg-surface-900"
+      >
+        <Button icon="pi pi-arrow-left" text rounded severity="secondary" aria-label="Wstecz" @click="goBack" />
+        <span class="font-semibold text-surface-900 dark:text-surface-0">{{ title }}</span>
+      </header>
     </template>
 
-    <div class="my-3 w-full max-w-7xl mx-auto px-2 sm:px-3">
-      <form @submit.stop.prevent="saveDevice">
-        <Panel>
-          <template #header>
-            <IconButton
-              title="Powrót do listy urządzeń"
-              icon="pi pi-fw pi-bars"
-              @click="() => $router.push({ name: 'Devices' })"
+    <form class="mx-auto w-full max-w-6xl p-4 text-surface-900 md:p-6 dark:text-surface-0" @submit.prevent="save">
+      <div class="mb-4 hidden items-center gap-3 md:flex">
+        <Button icon="pi pi-arrow-left" outlined rounded severity="secondary" aria-label="Wróć" @click="goBack" />
+        <h1 class="text-2xl font-bold">{{ title }}</h1>
+      </div>
+
+      <Skeleton v-if="loading" height="24rem" />
+
+      <div v-show="!loading" class="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_18rem]">
+        <div class="flex min-w-0 flex-col gap-4">
+          <section :class="cardClass">
+            <h2 :class="headingClass">Zakup</h2>
+            <div class="flex flex-col gap-1">
+              <label for="device-name" :class="labelClass">Nazwa</label>
+              <InputText id="device-name" v-model="device.name" maxlength="200" :invalid="invalid('name')" />
+              <small v-if="invalid('name')" :class="errorClass">Pole jest wymagane.</small>
+            </div>
+            <div class="grid gap-3 md:grid-cols-2">
+              <div class="flex min-w-0 flex-col gap-1">
+                <label for="device-type" :class="labelClass">Rodzaj</label>
+                <NamedEntityAutoComplete
+                  v-model="device.deviceType"
+                  input-id="device-type"
+                  :options="deviceTypes"
+                  add-label="rodzaj"
+                  :invalid="invalid('type')"
+                  :loading="typesQuery.isFetching.value"
+                  @add="addType"
+                />
+                <small v-if="invalid('type')" :class="errorClass">Pole jest wymagane.</small>
+              </div>
+              <div class="flex min-w-0 flex-col gap-1">
+                <label for="device-firm" :class="labelClass">Sklep</label>
+                <NamedEntityAutoComplete
+                  v-model="device.firm"
+                  input-id="device-firm"
+                  :options="firmStore.firms"
+                  add-label="firmę"
+                  :invalid="invalid('firm')"
+                  :loading="firmStore.loadingFirms"
+                  @add="openAddFirm"
+                />
+                <small v-if="invalid('firm')" :class="errorClass">Pole jest wymagane.</small>
+              </div>
+              <div class="flex min-w-0 flex-col gap-1">
+                <label for="device-date" :class="labelClass">Data zakupu</label>
+                <DatePicker
+                  v-model="device.purchaseDate"
+                  input-id="device-date"
+                  date-format="dd.mm.yy"
+                  show-icon
+                  :invalid="invalid('date')"
+                />
+                <div class="flex gap-1.5">
+                  <Button
+                    v-for="day in [
+                      { label: 'Dziś', date: today() },
+                      { label: 'Wczoraj', date: yesterday() },
+                    ]"
+                    :key="day.label"
+                    :label="day.label"
+                    size="small"
+                    rounded
+                    :outlined="!isSameDay(device.purchaseDate, day.date)"
+                    :severity="isSameDay(device.purchaseDate, day.date) ? undefined : 'secondary'"
+                    @click="device.purchaseDate = day.date"
+                  />
+                </div>
+                <small v-if="invalid('date')" :class="errorClass">Pole jest wymagane.</small>
+              </div>
+              <div class="flex min-w-0 flex-col gap-1">
+                <label for="device-amount" :class="labelClass">Kwota</label>
+                <InputNumber
+                  v-model="device.purchaseAmount"
+                  input-id="device-amount"
+                  mode="currency"
+                  currency="PLN"
+                  locale="pl-PL"
+                  :invalid="invalid('amount')"
+                  fluid
+                  @focus="UtilsService.selectText"
+                />
+                <small v-if="invalid('amount')" :class="errorClass">Podaj kwotę.</small>
+              </div>
+            </div>
+          </section>
+
+          <section :class="cardClass">
+            <h2 :class="headingClass">Gwarancja i ubezpieczenie</h2>
+            <div class="grid gap-3 md:grid-cols-2">
+              <div
+                v-for="field in [
+                  { key: 'warrantyEndDate', label: 'Gwarancja do', years: [1, 2, 3, 5], ended: 'Gwarancja minęła' },
+                  {
+                    key: 'insuranceEndDate',
+                    label: 'Ubezpieczenie do',
+                    years: [1, 2, 3],
+                    ended: 'Ubezpieczenie minęło',
+                  },
+                ] as const"
+                :key="field.key"
+                class="flex min-w-0 flex-col gap-1"
+              >
+                <label :for="field.key" :class="labelClass">{{ field.label }}</label>
+                <DatePicker
+                  v-model="device[field.key]"
+                  :input-id="field.key"
+                  date-format="dd.mm.yy"
+                  show-icon
+                  show-button-bar
+                  placeholder="brak"
+                />
+                <div class="flex flex-wrap gap-1.5">
+                  <Button
+                    v-for="years in field.years"
+                    :key="years"
+                    :label="`+${years} ${UtilsService.pluralPl(years, 'rok', 'lata', 'lat')}`"
+                    size="small"
+                    rounded
+                    :outlined="!isSameDay(device[field.key], afterYears(years))"
+                    :severity="isSameDay(device[field.key], afterYears(years)) ? undefined : 'secondary'"
+                    @click="device[field.key] = afterYears(years)"
+                  />
+                  <Button
+                    label="Brak"
+                    size="small"
+                    rounded
+                    outlined
+                    severity="secondary"
+                    @click="device[field.key] = null"
+                  />
+                </div>
+                <small :class="mutedClass">{{ endHint(device[field.key], field.ended) }}</small>
+              </div>
+            </div>
+          </section>
+
+          <section :class="cardClass">
+            <h2 :class="headingClass">Parametry</h2>
+            <DeviceParamsField v-model="params" />
+          </section>
+
+          <section :class="cardClass">
+            <h2 :class="headingClass">Pliki · {{ device.files.length }}</h2>
+            <DeviceFilesField
+              ref="filesField"
+              v-model="device.files"
+              @set-image="device.imageUrl = $event"
+              @removed="onFileRemoved"
             />
-            <div class="w-full flex justify-center">
-              <span class="m-0 text-2xl" :title="device?.name">
-                {{
-                  isEdit
-                    ? `Edycja: ${device?.name.length > 50 ? device?.name.substring(0, 50) + '...' : device?.name}`
-                    : 'Nowe urzadzenie'
-                }}
-              </span>
+          </section>
+
+          <section :class="cardClass">
+            <div class="flex items-center gap-2">
+              <h2 :class="headingClass" class="flex-1">Sprzedaż</h2>
+              <Button
+                :label="showSale ? 'Zwiń' : 'Oznacz jako sprzedane'"
+                outlined
+                severity="secondary"
+                size="small"
+                :aria-expanded="showSale"
+                @click="showSale = !showSale"
+              />
             </div>
-          </template>
-
-          <!--  --------------------------------------------------------DEVICE---------------------------------      -->
-          <Fieldset class="w-full" legend="Zakup">
-            <div class="grid gap-4">
-              <div class="col-start-1 col-span-4">
-                <!-- ROW-1   NAME -->
-                <div class="flex flex-col">
-                  <label class="ml-2 mb-1" for="title">Nazwa:</label>
-                  <InputText id="title" v-model="device.name" maxlength="200" :invalid="showErrorName()" />
-                  <small class="p-error">{{ showErrorName() ? 'Pole jest wymagane.' : '&nbsp;' }}</small>
-                </div>
-
-                <!-- ROW-2  DEVICE TYPE  -->
-                <div class="flex gap-2">
-                  <div class="flex flex-col w-full">
-                    <label class="ml-1 mb-1" for="deviceType">Rodzaj urządzenia:</label>
-                    <Select
-                      id="deviceType"
-                      v-model="device.deviceType"
-                      :options="devicesTypes"
-                      option-label="name"
-                      :invalid="showErrorDeviceType()"
-                      :loading="loadingDeviceTypes"
-                    />
-                    <small class="p-error">
-                      {{ showErrorDeviceType() ? 'Pole jest wymagane.' : '&nbsp;' }}
-                    </small>
-                  </div>
-                  <OfficeIconButton
-                    title="Dodaj rodzaj urządzenia"
-                    :icon="loadingDeviceTypes ? 'pi pi-spin pi-spinner' : 'pi pi-plus'"
-                    style="height: 35px; width: 35px; padding: 0"
-                    class="mt-3 self-center"
-                    @click="showAddDeviceTypeModal = true"
-                  />
-                </div>
-
-                <!-- ROW-3   FIRM -->
-                <div class="flex flex-row gap-4">
-                  <div class="flex flex-col w-full">
-                    <label class="ml-1 mb-1" for="input-customer">Wybierz firmę:</label>
-                    <AutoComplete
-                      id="input-customer"
-                      v-model="device.firm"
-                      dropdown
-                      force-selection
-                      :invalid="showErrorFirm()"
-                      :suggestions="filteredFirms"
-                      :loading="firmStore.loadingFirms"
-                      option-label="name"
-                      @complete="searchFirm"
-                    />
-                    <small class="p-error">
-                      {{ showErrorFirm() ? 'Pole jest wymagane.' : '&nbsp;' }}
-                    </small>
-                  </div>
-                </div>
-
-                <!-- ROW-4  PURCHASE DATE / AMOUNT  -->
-                <div class="flex flex-col md:flex-row gap-4">
-                  <div class="flex flex-col w-full">
-                    <label class="ml-1 mb-1" for="purchase-date">Data zakupu:</label>
-                    <DatePicker
-                      id="purchase-date"
-                      v-model="device.purchaseDate"
-                      show-icon
-                      :invalid="showErrorPurchaseDate()"
-                      date-format="yy-mm-dd"
-                    />
-                    <small class="p-error">{{ showErrorPurchaseDate() ? 'Pole jest wymagane.' : '&nbsp;' }}</small>
-                  </div>
-                  <div class="flex flex-col w-full">
-                    <label class="ml-1 mb-1" for="purchase-amount">Kwota zakupu:</label>
-                    <InputNumber
-                      id="purchase-amount"
-                      v-model="device.purchaseAmount"
-                      :class="{ 'p-invalid': showErrorPurchaseAmount() }"
-                      :min-fraction-digits="2"
-                      :max-fraction-digits="2"
-                      mode="currency"
-                      currency="PLN"
-                      locale="pl-PL"
-                      :invalid="showErrorPurchaseAmount()"
-                      @focus="UtilsService.selectText"
-                    />
-                    <small class="p-error">{{ showErrorPurchaseAmount() ? 'Pole jest wymagane.' : '&nbsp;' }}</small>
-                  </div>
-                </div>
-
-                <!-- ROW-5  WARRANTY DATE  -->
-                <div class="flex flex-col md:flex-row gap-4">
-                  <div class="flex flex-col w-full">
-                    <label class="ml-1 mb-1" for="warranty-date">Gwarancja do::</label>
-                    <DatePicker
-                      id="warranty-date"
-                      v-model="device.warrantyEndDate"
-                      show-icon
-                      date-format="yy-mm-dd"
-                      show-button-bar
-                    />
-                  </div>
-                  <div class="flex flex-col w-full">
-                    <label class="ml-1 mb-1" for="warranty-left">Pozostało...</label>
-                    <InputText
-                      id="warranty-left"
-                      v-model="warrantyDateLeft"
-                      :class="{
-                        overdue: warrantyDateLeft === 'Gwarancja się skończyła.',
-                        valid:
-                          warrantyDateLeft !== 'Gwarancja się skończyła.' && warrantyDateLeft !== 'Brak gwarancji.',
-                      }"
-                      :disabled="!device.warrantyEndDate"
-                      readonly
-                      @focus="UtilsService.selectText"
-                    />
-                  </div>
-                </div>
-
-                <!-- ROW-6  INSURANCE DATE  -->
-                <div class="flex flex-col md:flex-row gap-4 mt-5">
-                  <div class="flex flex-col w-full">
-                    <label class="ml-1 mb-1" for="warranty-date">Ubezpieczenie do::</label>
-                    <DatePicker
-                      id="warranty-date"
-                      v-model="device.insuranceEndDate"
-                      show-icon
-                      date-format="yy-mm-dd"
-                      show-button-bar
-                    />
-                  </div>
-                  <div class="flex flex-col w-full">
-                    <label class="ml-1 mb-1" for="insurance-left">Pozostało...</label>
-                    <InputText
-                      id="insurance-left"
-                      v-model="insuranceDateLeft"
-                      :class="{
-                        overdue: insuranceDateLeft === 'Ubezpieczenie się skończyło.',
-                        valid:
-                          insuranceDateLeft !== 'Ubezpieczenie się skończyło.' &&
-                          insuranceDateLeft !== 'Brak ubezpieczenia.',
-                      }"
-                      :disabled="!device.insuranceEndDate"
-                      readonly
-                      @focus="UtilsService.selectText"
-                    />
-                  </div>
-                </div>
-
-                <!-- ROW-7   IMAGE URL -->
-                <div class="flex flex-col mt-5">
-                  <label class="ml-2 mb-1" for="image">URL obrazka:</label>
-                  <InputText id="image" v-model="device.imageUrl" maxlength="2000" />
-                </div>
+            <div v-if="showSale" class="grid gap-3 md:grid-cols-2">
+              <div class="flex min-w-0 flex-col gap-1">
+                <label for="sell-date" :class="labelClass">Data sprzedaży</label>
+                <DatePicker
+                  :model-value="device.sellDate"
+                  input-id="sell-date"
+                  date-format="dd.mm.yy"
+                  show-icon
+                  show-button-bar
+                  @update:model-value="onSellDate"
+                />
+                <small :class="mutedClass">Data sprzedaży ustawia status „Nieaktywne”.</small>
+              </div>
+              <div class="flex min-w-0 flex-col gap-1">
+                <label for="sell-amount" :class="labelClass">Kwota sprzedaży</label>
+                <InputNumber
+                  v-model="device.sellAmount"
+                  input-id="sell-amount"
+                  mode="currency"
+                  currency="PLN"
+                  locale="pl-PL"
+                  fluid
+                  @focus="UtilsService.selectText"
+                />
               </div>
             </div>
-          </Fieldset>
+          </section>
 
-          <Fieldset v-if="device.files" class="w-full" legend="Pliki" :toggleable="true">
-            <DataTable
-              v-if="device.files.length > 0"
-              :value="device.files"
-              class="mt-4"
-              :rows="10"
-              :paginator="true"
-              paginatorTemplate="FirstPageLink PrevPageLink PageLinks NextPageLink LastPageLink RowsPerPageDropdown"
-              :rowsPerPageOptions="[5, 10, 20, 50]"
-              responsiveLayout="scroll"
-              @row-click="onFilesRowClick"
-            >
-              <Column field="name" header="Nazwa pliku" :sortable="true">
-                <template #body="slotProps">
-                  <div class="flex items-center gap-2">
-                    <i :class="FileService.getFileIcon(slotProps.data.type)" class="mr-2 shrink-0"></i>
-                    <span class="text-primary-600 dark:text-primary-400 cursor-pointer truncate">{{
-                      slotProps.data.name
-                    }}</span>
-                    <OfficeIconButton
-                      icon="pi pi-external-link"
-                      class="shrink-0 text-blue-500"
-                      title="Otwórz w nowej karcie"
-                      @click.stop="openFileUrlInNewTab(slotProps.data.url)"
-                    />
-                  </div>
-                </template>
-              </Column>
-              <Column field="type" header="Typ" :sortable="true" style="width: 150px">
-                <template #body="slotProps">
-                  <Tag
-                    :value="FileService.getFileTypeLabel(slotProps.data.type)"
-                    :severity="FileService.getFileTypeSeverity(slotProps.data.type)"
-                  />
-                </template>
-              </Column>
-              <Column field="size" header="Rozmiar" :sortable="true" style="width: 150px">
-                <template #body="slotProps">
-                  {{ FileService.formatFileSize(slotProps.data.size) }}
-                </template>
-              </Column>
-              <Column field="uploadDate" header="Data dodania" :sortable="true" style="width: 200px">
-                <template #body="slotProps">
-                  {{ FileService.formatDate(slotProps.data.uploadDate) }}
-                </template>
-              </Column>
-              <Column field="description" header="Opis" style="width: 200px">
-                <template #body="slotProps">
-                  <div @click.stop>
-                    <InputText v-model="slotProps.data.description" placeholder="Dodaj opis..." />
-                  </div>
-                </template>
-              </Column>
-              <Column header="Akcje" style="width: 100px">
-                <template #body="slotProps">
-                  <div class="flex gap-2" @click.stop>
-                    <OfficeIconButton
-                      icon="pi pi-download"
-                      class="text-blue-500"
-                      @click="downloadFile(slotProps.data)"
-                    />
-                    <OfficeIconButton
-                      icon="pi pi-trash"
-                      class="text-red-500"
-                      @click="confirmDeleteFile(slotProps.data)"
-                    />
-                  </div>
-                </template>
-              </Column>
-            </DataTable>
-          </Fieldset>
+          <section :class="cardClass">
+            <label for="device-notes" :class="headingClass">Notatki</label>
+            <Textarea id="device-notes" v-model="device.otherInfo" rows="3" auto-resize />
+          </section>
+        </div>
 
-          <Fieldset class="w-full" legend="Szczegóły" :toggleable="true">
-            <Toolbar class="mb-6">
-              <template #start>
-                <ButtonOutlined text="Nowy" icon="pi pi-plus" icon-pos="left" class="mr-2" @click="openNew" />
-              </template>
-            </Toolbar>
-            <DataTable
-              :value="Array.from(device.details)"
-              :reorderableColumns="true"
-              @rowReorder="onRowReorder"
-              tableStyle="min-width: 50rem"
-              size="small"
-            >
-              <Column rowReorder headerStyle="width: 3rem" :reorderableColumn="false" />
-              <Column field="0" header="Klucz" style="width: 40%"></Column>
-              <Column field="1" header="Wartość" style="width: 40%"></Column>
-              <Column header="Akcje">
-                <template #body="slotProps">
-                  <OfficeIconButton
-                    icon="pi pi-pencil"
-                    class="mr-2 text-orange-500"
-                    @click="editDetails(slotProps.data, slotProps.index)"
-                  />
-                  <OfficeIconButton icon="pi pi-trash" class="text-red-500" @click="confirmDelete(slotProps.data)" />
-                </template>
-              </Column>
-            </DataTable>
-            <div class="flex flex-col gap-4"></div>
-          </Fieldset>
-
-          <Fieldset class="w-full" legend="Sprzedaż">
-            <div class="grid gap-4">
-              <div class="col-start-1 col-span-4">
-                <!-- ROW-4  PURCHASE DATE / AMOUNT  -->
-                <div class="flex flex-col md:flex-row gap-4">
-                  <div class="flex flex-col w-full">
-                    <label class="ml-1 mb-1" for="sell-date">Data sprzedaży:</label>
-                    <DatePicker id="sell-date" v-model="device.sellDate" show-icon date-format="yy-mm-dd" />
-                  </div>
-                  <div class="flex flex-col w-full">
-                    <label class="ml-1 mb-1" for="sell-amount">Kwota sprzedaży:</label>
-                    <InputNumber
-                      id="sell-amount"
-                      v-model="device.sellAmount"
-                      :min-fraction-digits="2"
-                      :max-fraction-digits="2"
-                      mode="currency"
-                      currency="PLN"
-                      locale="pl-PL"
-                      @focus="UtilsService.selectText"
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
-          </Fieldset>
-
-          <!-- ROW-7  OTHER INFO  -->
-          <Fieldset legend="Dodatkowe informacje">
-            <Textarea id="description" v-model="device.otherInfo" fluid rows="5" cols="30" />
-          </Fieldset>
-
-          <!-- ROW-8  BTN SAVE -->
-          <div class="flex flex-row justify-end gap-2 mt-6">
-            <OfficeButton v-if="!isEdit" text="Reset" type="button" btn-type="office-regular" @click="resetForm()" />
-            <OfficeButton
-              text="zapisz"
-              btn-type="office-save"
-              type="submit"
-              :loading="btnShowBusy"
-              :btn-disabled="isSaveBtnDisabled"
+        <aside :class="cardClass">
+          <DeviceThumb :src="device.imageUrl" :alt="device.name" class="h-44 w-full rounded-lg" />
+          <label for="device-image" :class="labelClass">Adres zdjęcia</label>
+          <InputText
+            id="device-image"
+            v-model="imageAddress"
+            maxlength="2000"
+            :placeholder="imageFromFile ? 'z dodanego pliku' : 'https://…'"
+          />
+          <div class="flex items-center justify-between text-[13px]">
+            <label for="device-active" :class="mutedClass">Aktywne</label>
+            <ToggleSwitch
+              v-model="device.activeStatus"
+              input-id="device-active"
+              true-value="ACTIVE"
+              false-value="INACTIVE"
             />
           </div>
-        </Panel>
-      </form>
-    </div>
+          <div v-if="computer" class="flex justify-between gap-2 text-[13px]">
+            <span :class="mutedClass">W komputerze</span>
+            <router-link :to="{ name: 'Computers' }" class="font-semibold text-primary">{{
+              computer.name
+            }}</router-link>
+          </div>
+        </aside>
+      </div>
+    </form>
+
+    <template #bottom>
+      <div class="border-t border-surface-200 bg-surface-0 px-4 py-3 dark:border-surface-700 dark:bg-surface-900">
+        <div class="mx-auto flex max-w-6xl flex-wrap items-center gap-2">
+          <Button
+            v-if="isEdit && !loading"
+            label="Usuń urządzenie"
+            severity="danger"
+            text
+            @click="actions?.remove(device)"
+          />
+          <label v-else-if="!isEdit" class="flex cursor-pointer items-center gap-2 text-sm">
+            <Checkbox v-model="addAnother" binary input-id="device-add-another" />
+            <span class="text-surface-700 dark:text-surface-300">Po zapisie dodaj kolejne</span>
+          </label>
+          <span class="flex-1" />
+          <Button
+            label="Anuluj"
+            text
+            severity="secondary"
+            class="hidden md:inline-flex"
+            :disabled="saving"
+            @click="goBack"
+          />
+          <Button
+            :label="isEdit ? 'Zapisz zmiany' : 'Zapisz urządzenie'"
+            :loading="saving"
+            :disabled="loading"
+            class="h-11 max-md:w-full md:h-auto"
+            @click="save"
+          />
+        </div>
+      </div>
+    </template>
   </MainPageShell>
 </template>
-
-<style scoped>
-  .overdue {
-    border: 1px solid red;
-  }
-
-  .valid {
-    border: 1px solid green;
-  }
-</style>

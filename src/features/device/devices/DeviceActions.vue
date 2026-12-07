@@ -104,7 +104,9 @@
     }
   }
 
-  defineExpose({ openMenu, upload });
+  const remove = (device: Device) => ask(device, 'delete');
+
+  defineExpose({ openMenu, upload, remove });
 </script>
 
 <template>

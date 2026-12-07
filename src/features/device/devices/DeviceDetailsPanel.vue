@@ -230,7 +230,7 @@
           class="grid grid-cols-[10rem_minmax(0,1fr)] gap-3 border-t border-surface-100 py-1.5 text-[13px] dark:border-surface-800"
         >
           <span :class="mutedClass">{{ key }}</span>
-          <span class="font-medium wrap-break-word">{{ value || '—' }}</span>
+          <span class="whitespace-pre-line font-medium wrap-break-word">{{ value || '—' }}</span>
         </div>
       </section>
 
