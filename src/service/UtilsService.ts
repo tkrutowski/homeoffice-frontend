@@ -53,6 +53,15 @@ export const UtilsService = {
   },
 
   /** Kwota w formacie polskim zawsze z sufiksem „zł” (Intl bywa niespójny między przeglądarkami / locale). */
+  /** Klucz do porównywania nazw: bez wielkości liter, polskich znaków i spacji. */
+  matchKey(value: string): string {
+    return value
+      .toLowerCase()
+      .replace(/ł/g, 'l')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f\s]/g, '');
+  },
+
   formatCurrency(value: number | string | undefined | null) {
     if (value === undefined || value === null) return undefined;
     const n = Number(value);

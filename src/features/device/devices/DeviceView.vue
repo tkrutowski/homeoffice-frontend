@@ -26,6 +26,8 @@
   import DeviceActions from '@/features/device/devices/DeviceActions.vue';
   import DeviceFilesField from '@/features/device/devices/form/DeviceFilesField.vue';
   import DeviceParamsField from '@/features/device/devices/form/DeviceParamsField.vue';
+  import DeviceAiPanel from '@/features/device/devices/form/DeviceAiPanel.vue';
+  import type { AiRow } from '@/features/device/devices/form/deviceAi';
   import {
     duplicateParamKeys,
     paramRow,
@@ -83,6 +85,17 @@
     submitted.value = false;
   }
 
+  // ===== Uzupełnij z AI =====
+  const aiPanel = ref<InstanceType<typeof DeviceAiPanel> | null>(null);
+  const aiOpen = ref(false);
+  const aiParamsOnly = ref(false);
+  /** Nowe urządzenie ma panel rozwinięty; w edycji zwinięty, chyba że wejście z „Uzupełnij parametry z AI”. */
+  function resetAi() {
+    aiPanel.value?.clear();
+    aiParamsOnly.value = route.query.ai === 'params';
+    aiOpen.value = !isEdit.value || aiParamsOnly.value;
+  }
+
   // Inne urządzenie w tym samym komponencie (np. „Dodaj” podczas edycji) - czysty formularz.
   let filledFor = '';
   watch(
@@ -94,6 +107,7 @@
         if (!saving.value) filesField.value?.discardUploads();
         filledFor = '';
         fill(emptyDevice());
+        resetAi();
         if (!isEdit.value) filledFor = key;
       }
       // Dane z serwera wstawiamy raz - odświeżenie w tle nie może nadpisać wpisanych zmian.
@@ -156,6 +170,28 @@
       device.value.firm = firmStore.firms[firmStore.firms.length - 1] ?? null;
     } catch (error) {
       showError(error, 'Nie dodano firmy.');
+    }
+  }
+
+  async function applyAi(rows: AiRow[], files: File[]) {
+    filesField.value?.addFiles(files);
+    for (const row of rows) {
+      if (row.field === null) {
+        const key = UtilsService.matchKey(row.label);
+        const existing = params.value.find(p => UtilsService.matchKey(p.key) === key);
+        if (existing) existing.value = row.value;
+        else params.value.push(paramRow(row.label, row.value));
+      } else if (row.field === 'name') device.value.name = row.value;
+      else if (row.field === 'purchaseAmount') device.value.purchaseAmount = Number(row.value);
+      else if (row.field === 'deviceType') {
+        const type = deviceTypes.value.find(t => t.name === row.value);
+        if (type) device.value.deviceType = type;
+        else await addType(row.value);
+      } else if (row.field === 'firm') {
+        const firm = firmStore.firms.find(f => f.name === row.value);
+        if (firm) device.value.firm = firm;
+        else openAddFirm(row.value); // firma wymaga potwierdzenia danych w oknie
+      } else device.value[row.field] = moment(row.value).toDate();
     }
   }
 
@@ -225,6 +261,7 @@
       // Zostają rodzaj, sklep i data - kolejny zakup z tej samej faktury.
       const { deviceType, firm, purchaseDate } = device.value;
       fill({ ...emptyDevice(), deviceType, firm, purchaseDate });
+      resetAi();
     } else goBack();
   }
 
@@ -277,6 +314,18 @@
 
       <div v-show="!loading" class="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_18rem]">
         <div class="flex min-w-0 flex-col gap-4">
+          <DeviceAiPanel
+            ref="aiPanel"
+            v-model:open="aiOpen"
+            v-model:params-only="aiParamsOnly"
+            :device="device"
+            :params="params"
+            :is-new="!isEdit"
+            :known-types="deviceTypes.map(t => t.name)"
+            :known-firms="firmStore.firms.map(f => f.name)"
+            @apply="applyAi"
+          />
+
           <section :class="cardClass">
             <h2 :class="headingClass">Zakup</h2>
             <div class="flex flex-col gap-1">

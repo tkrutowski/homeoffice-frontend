@@ -52,7 +52,7 @@
   }
   function onPaste(event: ClipboardEvent) {
     const pasted = Array.from(event.clipboardData?.files ?? []);
-    if (pasted.length === 0) return;
+    if (event.defaultPrevented || pasted.length === 0) return; // otwarty panel AI bierze wklejenie
     event.preventDefault();
     // Zrzuty ze schowka mają zawsze tę samą nazwę - nadajemy czytelną z godziną.
     addFiles(
@@ -141,7 +141,7 @@
     previewVisible.value = true;
   }
 
-  defineExpose({ uploadPending, discardUploads, keepUploads: clear });
+  defineExpose({ addFiles, uploadPending, discardUploads, keepUploads: clear });
 
   const mutedClass = 'text-surface-600 dark:text-surface-400';
 </script>

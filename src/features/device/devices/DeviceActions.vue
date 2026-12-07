@@ -29,7 +29,8 @@
   const confirm = ref<'delete' | 'status' | null>(null);
   const showUpload = ref(false);
 
-  const edit = (device: Device) => router.push({ name: 'Device', params: { isEdit: 'true', deviceId: device.id } });
+  const edit = (device: Device, query?: Record<string, string>) =>
+    router.push({ name: 'Device', params: { isEdit: 'true', deviceId: device.id }, query });
   const upload = (device: Device) => {
     target.value = device;
     showUpload.value = true;
@@ -45,6 +46,11 @@
     menuItems.value = [
       { label: 'Edytuj', icon: 'pi pi-pencil', command: () => void edit(device) },
       { label: 'Wgraj pliki', icon: 'pi pi-upload', command: () => upload(device) },
+      {
+        label: 'Uzupełnij parametry z AI',
+        icon: 'pi pi-sparkles',
+        command: () => void edit(device, { ai: 'params' }),
+      },
       {
         label: device.activeStatus === 'ACTIVE' ? 'Ustaw jako nieaktywne' : 'Ustaw jako aktywne',
         icon: 'pi pi-power-off',
