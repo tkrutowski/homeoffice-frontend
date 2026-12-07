@@ -105,6 +105,17 @@
   );
   const nextGroup = computed(() => groups.value.find(group => group.overdueDays == null) ?? null);
 
+  /** Kafelek „Najbliższa spłata” → przewija do grupy tej spłaty i na chwilę ją podświetla. */
+  const groupElementId = (group: DueGroup) => `due-group-${group.key}`;
+  const highlightedKey = ref<string | null>(null);
+  let highlightTimer: ReturnType<typeof setTimeout> | undefined;
+  function showGroup(group: DueGroup) {
+    document.getElementById(groupElementId(group))?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    highlightedKey.value = group.key;
+    clearTimeout(highlightTimer);
+    highlightTimer = setTimeout(() => (highlightedKey.value = null), 1600);
+  }
+
   const shortDate = (date: Date | null) =>
     date ? date.toLocaleDateString('pl-PL', { day: 'numeric', month: 'short' }) : 'bez terminu';
   const days = (n: number) => `${n} ${n === 1 ? 'dzień' : 'dni'}`;
@@ -202,7 +213,17 @@
               }}
             </span>
           </div>
-          <div :class="tileClass">
+          <component
+            :is="nextGroup ? 'button' : 'div'"
+            :type="nextGroup ? 'button' : undefined"
+            :class="[
+              tileClass,
+              nextGroup &&
+                'cursor-pointer text-left transition-colors hover:border-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
+            ]"
+            :title="nextGroup ? 'Pokaż zakupy tej spłaty' : undefined"
+            @click="nextGroup && showGroup(nextGroup)"
+          >
             <span class="text-sm font-medium text-surface-600 dark:text-surface-400">Najbliższa spłata</span>
             <span class="text-2xl font-bold tabular-nums text-surface-900 md:text-[26px] dark:text-surface-0">
               {{ nextGroup ? shortDate(nextGroup.deadline) : '—' }}
@@ -210,7 +231,7 @@
             <span v-if="nextGroup" class="truncate text-xs text-surface-600 dark:text-surface-400">
               {{ card(nextGroup.idCard)?.name ?? 'Karta' }} · {{ UtilsService.formatCurrency(nextGroup.total) }}
             </span>
-          </div>
+          </component>
           <div
             :class="
               overdueTotal > 0
@@ -266,8 +287,10 @@
       <template v-else>
         <section
           v-for="group in groups"
+          :id="groupElementId(group)"
           :key="group.key"
-          class="overflow-hidden rounded-2xl border border-surface-200 bg-surface-0 dark:border-surface-700 dark:bg-surface-900"
+          class="scroll-mt-4 overflow-hidden rounded-2xl border border-surface-200 bg-surface-0 transition-shadow duration-300 dark:border-surface-700 dark:bg-surface-900"
+          :class="highlightedKey === group.key ? 'ring-2 ring-primary' : ''"
           :aria-label="`${card(group.idCard)?.name ?? 'Karta'} - ${dueLabel(group)}`"
         >
           <div
