@@ -32,16 +32,43 @@ export interface ComputerListItem {
   id: number;
   name: string;
   summary: string;
-  isActive: boolean;
-  icon: string;
+  isLaptop: boolean;
+  /** Liczba brakujących wymaganych podzespołów (desktop). */
+  missingParts: number;
 }
 
 export interface RecentPurchaseItem {
   id: number;
   name: string;
   category: string;
+  firm: string;
   purchaseDate: Date;
   amount: number;
+}
+
+export interface ExpiringItem {
+  id: string;
+  kind: 'WARRANTY' | 'INSURANCE';
+  deviceId: number;
+  name: string;
+  category: string;
+  firm: string;
+  endDate: Date;
+  daysLeft: number;
+}
+
+export interface DeviceSummary {
+  activeCount: number;
+  activeValue: number;
+  computers: number;
+  desktops: number;
+  laptops: number;
+  underWarranty: number;
+  warrantyEnding: number;
+  year: number;
+  yearValue: number;
+  yearCount: number;
+  previousYearValue: number;
 }
 
 export interface ChartDatasetConfig {
@@ -49,7 +76,6 @@ export interface ChartDatasetConfig {
   data: number[];
   borderColor: string;
   backgroundColor: string;
-  tension?: number;
 }
 
 export interface DeviceChartData {

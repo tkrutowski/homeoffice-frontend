@@ -181,6 +181,16 @@ export const UtilsService = {
     }
   },
 
+  /** Względna data po polsku: „dzisiaj”, „3 dni temu”, „2 tygodnie temu”, starsze jako DD.MM.YYYY. */
+  relativeDay(value: Date | string): string {
+    // Intl zamiast `moment().fromNow()` - polskie dane językowe moment nie są wczytywane w aplikacji.
+    const format = new Intl.RelativeTimeFormat('pl', { numeric: 'auto' });
+    const days = moment().startOf('day').diff(moment(value).startOf('day'), 'days');
+    if (days < 7) return format.format(-days, 'day');
+    if (days < 60) return format.format(-Math.round(days / 7), 'week');
+    return moment(value).format('DD.MM.YYYY');
+  },
+
   getTypesForDevice() {
     void queryClient.prefetchQuery({
       queryKey: deviceKeys.devices.list(),

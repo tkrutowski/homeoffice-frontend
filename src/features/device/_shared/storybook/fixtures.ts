@@ -7,6 +7,8 @@ import type {
   ComputerListItem,
   DashboardAlert,
   DeviceChartData,
+  DeviceSummary,
+  ExpiringItem,
   RecentPurchaseItem,
 } from '@/features/device/home/dashboardTypes';
 
@@ -107,31 +109,55 @@ export const mockCategoryAggregates: CategoryAggregate[] = [
   },
 ];
 
-export const mockAlerts: DashboardAlert[] = [
+export const mockSummary: DeviceSummary = {
+  activeCount: 37,
+  activeValue: 48320,
+  computers: 3,
+  desktops: 2,
+  laptops: 1,
+  underWarranty: 14,
+  warrantyEnding: 2,
+  year: 2026,
+  yearValue: 6820,
+  yearCount: 7,
+  previousYearValue: 9140,
+};
+
+export const mockExpiring: ExpiringItem[] = [
   {
-    id: '1',
+    id: 'WARRANTY-101',
+    kind: 'WARRANTY',
+    deviceId: 101,
+    name: 'Monitor LG 27UL850',
+    category: 'Monitor',
+    firm: 'x-kom',
+    endDate: new Date('2027-01-14'),
+    daysLeft: 38,
+  },
+];
+
+export const mockComputerAlerts: DashboardAlert[] = [
+  {
+    id: 'computer-1-disk',
     severity: 'warn',
-    message: 'Brak procesora w komputerze PC Biurko',
+    message: 'PC Biuro — brak przypisanego dysku systemowego',
     entityType: 'COMPUTER',
     entityId: 1,
   },
+];
+
+export const mockDataGaps: DashboardAlert[] = [
   {
-    id: '2',
+    id: 'device-101-image',
     severity: 'info',
-    message: 'Gwarancja kończy się za 30 dni',
+    message: 'Urządzenie „Monitor LG 27UL850" nie ma zdjęcia',
     entityType: 'DEVICE',
     entityId: 101,
   },
 ];
 
 export const mockComputerList: ComputerListItem[] = [
-  {
-    id: 1,
-    name: 'PC Biurko',
-    summary: 'i7 · 32 GB · RTX',
-    isActive: true,
-    icon: 'pi pi-desktop',
-  },
+  { id: 1, name: 'PC Biurko', summary: 'i7 · 32 GB · RTX', isLaptop: false, missingParts: 0 },
 ];
 
 export const mockRecentPurchases: RecentPurchaseItem[] = [
@@ -139,6 +165,7 @@ export const mockRecentPurchases: RecentPurchaseItem[] = [
     id: 101,
     name: 'Intel Core i7-13700K',
     category: 'Procesor',
+    firm: 'x-kom',
     purchaseDate: new Date('2024-03-15'),
     amount: 1899,
   },
@@ -163,7 +190,6 @@ export const mockChartData: DeviceChartData = {
       data: [0, 1899, 0],
       borderColor: '#0ea5e9',
       backgroundColor: 'rgba(14, 165, 233, 0.15)',
-      tension: 0.3,
     },
   ],
   categoryTotals: [{ label: 'Procesor', total: 1899, color: '#0ea5e9' }],

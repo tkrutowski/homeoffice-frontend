@@ -7,7 +7,6 @@ const meta = {
   component: DeviceCategoryBreakdown,
   args: {
     categories: mockCategoryAggregates,
-    maxCount: 5,
     loading: false,
   },
 } satisfies Meta<typeof DeviceCategoryBreakdown>;

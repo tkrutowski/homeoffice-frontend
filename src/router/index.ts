@@ -441,27 +441,32 @@ const routes = [
     path: '/homedevice',
     name: 'DevicesHome',
     component: DevicesHomeView,
+    meta: { mobileModuleBar: true },
   },
   {
     path: '/devices/device/grid',
     name: 'DevicesGrid',
     component: DevicesGridView,
+    meta: { mobileModuleBar: true },
   },
   {
     path: '/devices/device/list',
     name: 'DevicesList',
     component: DevicesListView,
+    meta: { mobileModuleBar: true },
   },
   {
     path: '/devices/device/:isEdit/:deviceId',
     name: 'Device',
     component: DeviceView,
+    meta: { mobileModuleBar: true },
     props: true,
   },
   {
     path: '/devices/computer/all',
     name: 'Computers',
     component: ComputersView,
+    meta: { mobileModuleBar: true },
   },
   //-----------------------------------------------SHARE---------------------------------------------
   // FIRM

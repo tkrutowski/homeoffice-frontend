@@ -1,162 +1,134 @@
 <script setup lang="ts">
   import { computed, ref, watch } from 'vue';
-  import DeviceDashboardPanel from '@/features/device/home/dashboard/DeviceDashboardPanel.vue';
   import { UtilsService } from '@/service/UtilsService';
+  import { useTheme } from '@/composables/useTheme';
+  import DashboardSection from '@/features/device/home/dashboard/DashboardSection.vue';
   import type { DeviceChartData } from '@/features/device/home/dashboardTypes';
 
+  /** Zakupy w czasie wg kategorii: słupki skumulowane (domyślnie) albo linie; pigułki włączają kategorie. */
   const props = defineProps<{
     chartData: DeviceChartData;
     loading?: boolean;
   }>();
 
-  const visibleLabels = ref<Set<string>>(new Set());
+  type ChartKind = 'bar' | 'line';
+  const STORAGE_KEY = 'deviceChartType';
+  const kind = ref<ChartKind>(localStorage.getItem(STORAGE_KEY) === 'line' ? 'line' : 'bar');
+  watch(kind, value => localStorage.setItem(STORAGE_KEY, value));
+  const kindOptions = [
+    { label: 'Słupki', value: 'bar' },
+    { label: 'Linie', value: 'line' },
+  ];
 
-  watch(
-    () => props.chartData.categoryTotals.map(p => p.label).join('\0'),
-    () => {
-      visibleLabels.value = new Set(props.chartData.categoryTotals.map(p => p.label));
-    },
-    { immediate: true }
-  );
+  const hidden = ref<Set<string>>(new Set());
 
-  function toggleLine(label: string) {
-    const next = new Set(visibleLabels.value);
-    if (next.has(label)) {
-      if (next.size <= 1) return;
-      next.delete(label);
-    } else {
-      next.add(label);
-    }
-    visibleLabels.value = next;
+  function toggle(label: string) {
+    const next = new Set(hidden.value);
+    if (next.has(label)) next.delete(label);
+    // Ostatniej widocznej kategorii nie da się wyłączyć.
+    else if (props.chartData.categoryTotals.length - next.size > 1) next.add(label);
+    hidden.value = next;
   }
 
-  function isLineVisible(label: string): boolean {
-    return visibleLabels.value.has(label);
-  }
+  const { isDark } = useTheme();
 
-  const displayedChartData = computed(() => ({
+  const data = computed(() => ({
     labels: props.chartData.labels,
-    datasets: props.chartData.datasets.map(ds => ({
-      ...ds,
-      hidden: !visibleLabels.value.has(ds.label),
-    })),
+    datasets: props.chartData.datasets
+      .filter(ds => !hidden.value.has(ds.label))
+      .map(ds => ({
+        ...ds,
+        // Słupki pełnym kolorem, linie bez wygładzania (wygładzone schodziły poniżej zera).
+        backgroundColor: kind.value === 'bar' ? ds.borderColor : ds.backgroundColor,
+        borderWidth: kind.value === 'bar' ? 0 : 2,
+        tension: 0,
+      })),
   }));
 
-  const chartOptions = computed(() => ({
-    responsive: true,
-    maintainAspectRatio: false,
-    interaction: {
-      mode: 'index' as const,
-      intersect: false,
-    },
-    plugins: {
-      legend: {
-        display: false,
-      },
-      tooltip: {
-        filter: (item: { dataset: { hidden?: boolean } }) => !item.dataset.hidden,
-        callbacks: {
-          title: (items: { label?: string }[]) => {
-            const year = items[0]?.label;
-            return year ? `Rok ${year}` : '';
-          },
-          label: (context: { dataset: { label?: string }; parsed: { y: number } }) => {
-            const label = context.dataset.label ?? '';
-            return `${label}: ${UtilsService.formatCurrency(context.parsed.y)}`;
+  const options = computed(() => {
+    const textColor = isDark.value ? '#a1a1aa' : '#52525b';
+    const gridColor = isDark.value ? 'rgba(161, 161, 170, 0.18)' : 'rgba(161, 161, 170, 0.25)';
+    const stacked = kind.value === 'bar';
+    return {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: 'index' as const, intersect: false },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          filter: (item: { parsed: { y: number } }) => item.parsed.y > 0,
+          callbacks: {
+            title: (items: { label?: string; parsed: { y: number } }[]) =>
+              items.length
+                ? `${items[0].label} · ${UtilsService.formatCurrency(items.reduce((sum, i) => sum + i.parsed.y, 0))}`
+                : '',
+            label: (context: { dataset: { label?: string }; parsed: { y: number } }) =>
+              `${context.dataset.label}: ${UtilsService.formatCurrency(context.parsed.y)}`,
           },
         },
       },
-    },
-    scales: {
-      y: {
-        beginAtZero: true,
-        ticks: {
-          callback: (value: number | string) => {
-            const n = Number(value);
-            if (Number.isNaN(n)) return value;
-            if (n >= 1000) return `${(n / 1000).toFixed(0)}k zł`;
-            return `${n} zł`;
+      scales: {
+        x: { stacked, grid: { display: false }, ticks: { color: textColor } },
+        y: {
+          stacked,
+          beginAtZero: true,
+          grid: { color: gridColor },
+          ticks: {
+            color: textColor,
+            callback: (value: number | string) => {
+              const n = Number(value);
+              return n >= 1000 ? `${(n / 1000).toLocaleString('pl-PL')} tys.` : `${n}`;
+            },
           },
         },
-        grid: {
-          color: 'rgba(148, 163, 184, 0.2)',
-        },
       },
-      x: {
-        title: {
-          display: true,
-          text: 'Rok zakupu',
-          font: { size: 12 },
-        },
-        grid: {
-          display: false,
-        },
-        ticks: {
-          font: { size: 12 },
-        },
-      },
-    },
-  }));
-
-  const chartType = 'line' as const;
+    };
+  });
 </script>
 
 <template>
-  <DeviceDashboardPanel
-    title="Koszty zakupów wg kategorii"
-    icon="pi pi-chart-line"
-    :loading="loading"
-    panel-class="h-full min-h-88"
-  >
-    <div v-if="!loading && chartData.datasets.length" class="flex min-h-72 flex-col gap-4">
-      <p class="text-center text-xs text-surface-500 dark:text-surface-400">
-        Kliknij kategorię, aby włączyć lub wyłączyć linię na wykresie. Konsola, Kamery i RTV są w „Inne”.
-      </p>
-      <div class="flex flex-wrap justify-center gap-2">
+  <DashboardSection title="Zakupy w czasie wg kategorii">
+    <template #aside>
+      <SelectButton
+        v-model="kind"
+        :options="kindOptions"
+        option-label="label"
+        option-value="value"
+        :allow-empty="false"
+        size="small"
+        aria-label="Rodzaj wykresu"
+      />
+    </template>
+
+    <Skeleton v-if="loading" height="18rem" />
+    <template v-else-if="chartData.datasets.length">
+      <div class="flex flex-wrap gap-1.5">
         <button
           v-for="pill in chartData.categoryTotals"
           :key="pill.label"
           type="button"
-          class="inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs transition focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary"
+          class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs"
           :class="
-            isLineVisible(pill.label)
-              ? 'border-surface-300 bg-surface-50 dark:border-surface-600 dark:bg-surface-900'
-              : 'border-surface-200 bg-surface-100/80 opacity-50 dark:border-surface-700 dark:bg-surface-800/50'
+            hidden.has(pill.label)
+              ? 'border-dashed border-surface-300 text-surface-500 dark:border-surface-600'
+              : 'border-surface-300 text-surface-900 dark:border-surface-600 dark:text-surface-0'
           "
-          :aria-pressed="isLineVisible(pill.label)"
-          :title="isLineVisible(pill.label) ? 'Wyłącz linię' : 'Włącz linię'"
-          @click="toggleLine(pill.label)"
+          :aria-pressed="!hidden.has(pill.label)"
+          @click="toggle(pill.label)"
         >
           <span
             class="h-2 w-2 shrink-0 rounded-full"
-            :style="{ backgroundColor: isLineVisible(pill.label) ? pill.color : 'var(--p-surface-400)' }"
+            :style="{ backgroundColor: hidden.has(pill.label) ? 'var(--p-surface-400)' : pill.color }"
           />
-          <span
-            class="font-medium"
-            :class="
-              isLineVisible(pill.label)
-                ? 'text-surface-700 dark:text-surface-300'
-                : 'text-surface-500 line-through dark:text-surface-500'
-            "
-          >
-            {{ pill.label }}
-          </span>
-          <span class="tabular-nums text-surface-500 dark:text-surface-400">
-            {{ UtilsService.formatCurrency(pill.total) }}
-          </span>
+          <span :class="hidden.has(pill.label) ? 'line-through' : 'font-medium'">{{ pill.label }}</span>
+          <span class="tabular-nums text-surface-600 dark:text-surface-400">{{
+            UtilsService.formatCurrency(pill.total)
+          }}</span>
         </button>
       </div>
-
-      <Chart
-        :key="[...visibleLabels].sort().join(',')"
-        :type="chartType"
-        :data="displayedChartData"
-        :options="chartOptions"
-        class="h-64 w-full md:h-72"
-      />
-    </div>
-    <p v-else-if="!loading" class="text-sm text-surface-500 dark:text-surface-400">
-      Brak urządzeń z datą zakupu — uzupełnij pole „Data zakupu” w formularzu urządzenia, aby zobaczyć wykres.
-    </p>
-  </DeviceDashboardPanel>
+      <Chart :key="`${kind}-${isDark}`" :type="kind" :data="data" :options="options" class="h-64 w-full md:h-72" />
+      <p class="text-xs text-surface-600 dark:text-surface-400">Konsola, Kamery i RTV są w „Inne”.</p>
+    </template>
+    <p v-else class="text-sm text-surface-600 dark:text-surface-400">Brak urządzeń z datą zakupu.</p>
+  </DashboardSection>
 </template>

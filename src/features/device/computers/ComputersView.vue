@@ -161,6 +161,16 @@
   //---------------------------------------------------------NEW COMPUTER----------------------------------------------
   //
   const showAddComputerModal = ref<boolean>(false);
+  // „Dodaj → Komputer” z paska modułu: `?new=1` otwiera okno i znika z adresu.
+  watch(
+    () => route.query.new,
+    value => {
+      if (!value) return;
+      showAddComputerModal.value = true;
+      void router.replace({ query: { ...route.query, new: undefined } });
+    },
+    { immediate: true }
+  );
   const showEditComputerModal = ref<boolean>(false);
 
   //

@@ -1,6 +1,7 @@
 <script setup lang="ts">
   import { computed, ref } from 'vue';
   import moment from 'moment';
+  import { UtilsService } from '@/service/UtilsService';
   import UserAvatar from '@/features/admin/users/UserAvatar.vue';
   import { fullName, USER_STATUS_CLASSES, USER_STATUS_LABELS, userStatus } from '@/features/admin/users/userStatus';
   import type { AdminUser, UserStatus } from '@/features/admin/users/types';
@@ -51,16 +52,7 @@
         ? `zaproszenie wysłane ${moment(user.invitationSentAt).format('DD.MM')}`
         : 'jeszcze się nie zalogował';
     }
-    return user.lastLoginDate ? `ostatnio ${relativeDay(user.lastLoginDate)}` : user.username;
-  }
-
-  // Intl zamiast `moment().fromNow()` - polskie dane językowe moment nie są wczytywane w aplikacji.
-  const relativeFormat = new Intl.RelativeTimeFormat('pl', { numeric: 'auto' });
-  function relativeDay(value: string): string {
-    const days = moment().startOf('day').diff(moment(value).startOf('day'), 'days');
-    if (days < 7) return relativeFormat.format(-days, 'day');
-    if (days < 60) return relativeFormat.format(-Math.round(days / 7), 'week');
-    return moment(value).format('DD.MM.YYYY');
+    return user.lastLoginDate ? `ostatnio ${UtilsService.relativeDay(user.lastLoginDate)}` : user.username;
   }
 </script>
 

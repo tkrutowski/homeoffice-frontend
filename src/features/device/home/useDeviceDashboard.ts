@@ -7,20 +7,26 @@ import type {
   ComputerListItem,
   DashboardAlert,
   DeviceChartData,
+  DeviceSummary,
+  ExpiringItem,
   RecentPurchaseItem,
 } from '@/features/device/home/dashboardTypes';
 import { CATEGORY_COLORS, CHART_LINE_COLORS } from '@/config/deviceDashboardColors';
 import { useAuditStore } from '@/stores/audit';
+import { useAuthorizationStore } from '@/stores/authorization';
 import { UtilsService } from '@/service/UtilsService';
 import { useDevicesListQuery } from '@/features/device/devices/queries/useDevicesQueries';
 import { useComputersListQuery } from '@/features/device/computers/queries/useComputersQueries';
 
 const UNCATEGORIZED = 'Inne';
 const MAX_COMPUTERS = 8;
-const MAX_RECENT_PURCHASES = 7;
+const MAX_RECENT_PURCHASES = 5;
 const MAX_RECENT_CHANGES = 5;
+/** Ile dni przed końcem gwarancji / ubezpieczenia urządzenie trafia do „Wymaga uwagi”. */
+const EXPIRING_DAYS = 90;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** Typy urządzeń scalane w jedną linię „Inne” na wykresie kosztów. */
+/** Typy urządzeń scalane w jedną serię „Inne” na wykresie kosztów. */
 export const CHART_CATEGORIES_MERGED_INTO_OTHER = ['Konsola', 'Kamery', 'RTV'] as const;
 
 function getCategoryName(device: Device): string {
@@ -59,15 +65,73 @@ function buildCategoryAggregates(devices: Device[]): CategoryAggregate[] {
 
   return [...map.entries()]
     .map(([name, { count, totalValue }]) => ({ name, count, totalValue }))
-    .sort((a, b) => b.count - a.count)
+    .sort((a, b) => b.totalValue - a.totalValue)
     .map((item, index) => {
-      const palette = CATEGORY_COLORS[Math.min(index, CATEGORY_COLORS.length - 1)];
-      return {
-        ...item,
-        colorClass: palette.text,
-        barColorClass: palette.bar,
-      };
+      const palette = CATEGORY_COLORS[index % CATEGORY_COLORS.length];
+      return { ...item, colorClass: palette.text, barColorClass: palette.bar };
     });
+}
+
+/** Pełne dni od dziś do `date` (0 = dziś, ujemne = minęło). */
+function daysUntil(date: Date | null, today: Date): number | null {
+  if (!date) return null;
+  const end = new Date(date);
+  if (Number.isNaN(end.getTime())) return null;
+  end.setHours(0, 0, 0, 0);
+  const start = new Date(today);
+  start.setHours(0, 0, 0, 0);
+  return Math.round((end.getTime() - start.getTime()) / DAY_MS);
+}
+
+/** Aktywne urządzenia, którym w ciągu `EXPIRING_DAYS` dni kończy się gwarancja albo ubezpieczenie. */
+export function buildExpiringItems(devices: Device[], today = new Date()): ExpiringItem[] {
+  const items: ExpiringItem[] = [];
+
+  for (const device of devices) {
+    if (device.activeStatus !== 'ACTIVE') continue;
+    const sources = [
+      ['WARRANTY', device.warrantyEndDate],
+      ['INSURANCE', device.insuranceEndDate],
+    ] as const;
+    for (const [kind, date] of sources) {
+      const days = daysUntil(date, today);
+      if (days == null || days < 0 || days > EXPIRING_DAYS) continue;
+      items.push({
+        id: `${kind}-${device.id}`,
+        kind,
+        deviceId: device.id,
+        name: device.name,
+        category: getCategoryName(device),
+        firm: device.firm?.name ?? '',
+        endDate: new Date(date!),
+        daysLeft: days,
+      });
+    }
+  }
+
+  return items.sort((a, b) => a.daysLeft - b.daysLeft);
+}
+
+function buildSummary(devices: Device[], computers: Computer[], today = new Date()): DeviceSummary {
+  const active = devices.filter(d => d.activeStatus === 'ACTIVE');
+  const activeComputers = computers.filter(c => c.activeStatus === 'ACTIVE');
+  const sum = (list: Device[]) => list.reduce((total, d) => total + (Number(d.purchaseAmount) || 0), 0);
+  const boughtIn = (year: number) => devices.filter(d => getPurchaseYear(d) === year);
+  const year = today.getFullYear();
+
+  return {
+    activeCount: active.length,
+    activeValue: sum(active),
+    computers: activeComputers.length,
+    desktops: activeComputers.filter(isDesktop).length,
+    laptops: activeComputers.filter(isLaptop).length,
+    underWarranty: active.filter(d => (daysUntil(d.warrantyEndDate, today) ?? -1) >= 0).length,
+    warrantyEnding: buildExpiringItems(devices, today).filter(i => i.kind === 'WARRANTY').length,
+    year,
+    yearValue: sum(boughtIn(year)),
+    yearCount: boughtIn(year).length,
+    previousYearValue: sum(boughtIn(year - 1)),
+  };
 }
 
 export function buildDeviceAlerts(devices: Device[]): DashboardAlert[] {
@@ -218,15 +282,7 @@ function formatComputerSummary(computer: Computer): string {
   return 'Komputer';
 }
 
-function getComputerIcon(computer: Computer): string {
-  if (isLaptop(computer)) {
-    return 'pi pi-mobile';
-  }
-  // TODO: Add TABLET support when needed
-  return 'pi pi-desktop';
-}
-
-/** Koszty zakupów z listy urządzeń (GET /v1/devices) — oś X: lata, linie: kategorie typu urządzenia. */
+/** Koszty zakupów z listy urządzeń: oś X - lata (ciągła), serie - kategorie typu urządzenia. */
 function buildChartDataByYears(devices: Device[]): DeviceChartData {
   const withDate = devices.filter(d => getPurchaseYear(d) != null);
 
@@ -234,106 +290,74 @@ function buildChartDataByYears(devices: Device[]): DeviceChartData {
     return { labels: [], datasets: [], categoryTotals: [] };
   }
 
-  const years = [...new Set(withDate.map(d => getPurchaseYear(d)!))].sort((a, b) => a - b);
-  const labels = years.map(y => String(y));
+  const purchaseYears = withDate.map(d => getPurchaseYear(d)!);
+  const firstYear = Math.min(...purchaseYears);
+  const years = Array.from({ length: Math.max(...purchaseYears) - firstYear + 1 }, (_, i) => firstYear + i);
 
-  const valueByCategoryName = new Map<string, number>();
+  const yearly = new Map<string, number[]>();
   for (const device of withDate) {
-    const cat = getChartCategoryName(device);
-    valueByCategoryName.set(cat, (valueByCategoryName.get(cat) ?? 0) + (Number(device.purchaseAmount) || 0));
+    const category = getChartCategoryName(device);
+    const data = yearly.get(category) ?? years.map(() => 0);
+    data[getPurchaseYear(device)! - firstYear] += Number(device.purchaseAmount) || 0;
+    yearly.set(category, data);
   }
 
-  const sortedCategories = [...valueByCategoryName.entries()]
-    .sort((a, b) => {
-      if (a[0] === UNCATEGORIZED) return 1;
-      if (b[0] === UNCATEGORIZED) return -1;
-      return b[1] - a[1];
-    })
-    .map(([name]) => name);
-
-  const chartCategories = sortedCategories;
-
-  const yearlyByCategory = new Map<string, number[]>();
-  for (const cat of chartCategories) {
-    yearlyByCategory.set(
-      cat,
-      years.map(() => 0)
-    );
-  }
-
-  for (const device of withDate) {
-    const year = getPurchaseYear(device)!;
-    const yearIndex = years.indexOf(year);
-    if (yearIndex === -1) continue;
-
-    const cat = getChartCategoryName(device);
-    const arr = yearlyByCategory.get(cat);
-    if (arr) {
-      arr[yearIndex] += Number(device.purchaseAmount) || 0;
-    }
-  }
-
-  const datasets = chartCategories.map((label, index) => {
-    const colors = CHART_LINE_COLORS[index % CHART_LINE_COLORS.length];
-    return {
-      label,
-      data: yearlyByCategory.get(label) ?? years.map(() => 0),
-      borderColor: colors.border,
-      backgroundColor: colors.bg,
-      tension: 0.35,
-    };
+  const total = (data: number[]) => data.reduce((sum, v) => sum + v, 0);
+  const categories = [...yearly.entries()].sort((a, b) => {
+    if (a[0] === UNCATEGORIZED) return 1;
+    if (b[0] === UNCATEGORIZED) return -1;
+    return total(b[1]) - total(a[1]);
   });
 
-  const categoryTotals = chartCategories.map((label, index) => {
-    const data = yearlyByCategory.get(label) ?? [];
-    const colors = CHART_LINE_COLORS[index % CHART_LINE_COLORS.length];
-    return {
-      label,
-      total: data.reduce((sum, v) => sum + v, 0),
-      color: colors.border,
-    };
-  });
+  const colorAt = (index: number) => CHART_LINE_COLORS[index % CHART_LINE_COLORS.length];
 
-  return { labels, datasets, categoryTotals };
+  return {
+    labels: years.map(String),
+    datasets: categories.map(([label, data], index) => ({
+      label,
+      data,
+      borderColor: colorAt(index).border,
+      backgroundColor: colorAt(index).bg,
+    })),
+    categoryTotals: categories.map(([label, data], index) => ({
+      label,
+      total: total(data),
+      color: colorAt(index).border,
+    })),
+  };
 }
 
 export function useDeviceDashboard() {
+  const authorizationStore = useAuthorizationStore();
   const devicesQuery = useDevicesListQuery();
-  const computersQuery = useComputersListQuery();
+  const computersQuery = useComputersListQuery(computed(() => authorizationStore.hasAccessComputer));
   const auditStore = useAuditStore();
 
   const devices = computed(() => devicesQuery.data.value ?? []);
   const computers = computed(() => computersQuery.data.value ?? []);
 
-  const isLoading = computed(() => devicesQuery.isFetching.value || computersQuery.isFetching.value);
-
+  const isLoading = computed(() => devicesQuery.isLoading.value || computersQuery.isLoading.value);
   const isLoadingAudit = computed(() => auditStore.loadingAudit);
+  const isEmpty = computed(() => devices.value.length === 0 && computers.value.length === 0);
 
-  const totalValue = computed(() => devices.value.reduce((sum, d) => sum + (Number(d.purchaseAmount) || 0), 0));
-
-  const categoryAggregates = computed(() => buildCategoryAggregates(devices.value));
-
-  const valueByCategory = computed(() => [...categoryAggregates.value].sort((a, b) => b.totalValue - a.totalValue));
-
-  const maxCategoryCount = computed(() => {
-    const counts = categoryAggregates.value.map(c => c.count);
-    return counts.length ? Math.max(...counts) : 1;
-  });
-
+  const summary = computed(() => buildSummary(devices.value, computers.value));
+  const categories = computed(() => buildCategoryAggregates(devices.value.filter(d => d.activeStatus === 'ACTIVE')));
   const chartData = computed(() => buildChartDataByYears(devices.value));
 
-  const alerts = computed(() => [...buildComputerAlerts(computers.value), ...buildDeviceAlerts(devices.value)]);
+  const expiring = computed(() => buildExpiringItems(devices.value));
+  const computerAlerts = computed(() => buildComputerAlerts(computers.value));
+  const dataGaps = computed(() => buildDeviceAlerts(devices.value));
 
   const computerListItems = computed((): ComputerListItem[] =>
     computers.value
+      .filter(c => c.id !== undefined && c.activeStatus === 'ACTIVE')
       .slice(0, MAX_COMPUTERS)
-      .filter(c => c.id !== undefined)
       .map(c => ({
         id: c.id!,
         name: c.name,
         summary: formatComputerSummary(c),
-        isActive: c.activeStatus === 'ACTIVE',
-        icon: getComputerIcon(c),
+        isLaptop: isLaptop(c),
+        missingParts: computerAlerts.value.filter(a => a.entityId === c.id).length,
       }))
   );
 
@@ -346,6 +370,7 @@ export function useDeviceDashboard() {
         id: d.id,
         name: d.name,
         category: getCategoryName(d),
+        firm: d.firm?.name ?? '',
         purchaseDate: new Date(d.purchaseDate!),
         amount: Number(d.purchaseAmount) || 0,
       }))
@@ -353,25 +378,21 @@ export function useDeviceDashboard() {
 
   const recentChanges = computed(() => auditStore.recentChanges);
 
-  const isEmpty = computed(() => devices.value.length === 0 && computers.value.length === 0);
-
   async function loadDashboardData() {
     await auditStore.fetchDashboardRecentChanges(MAX_RECENT_CHANGES);
   }
 
   return {
-    devices,
-    computers,
     isLoading,
     isLoadingAudit,
     isEmpty,
     loadDashboardData,
-    totalValue,
-    categoryAggregates,
-    valueByCategory,
-    maxCategoryCount,
+    summary,
+    categories,
     chartData,
-    alerts,
+    expiring,
+    computerAlerts,
+    dataGaps,
     computerListItems,
     recentPurchases,
     recentChanges,

@@ -1,37 +1,36 @@
 <script setup lang="ts">
-  import DeviceDashboardPanel from '@/features/device/home/dashboard/DeviceDashboardPanel.vue';
+  import { computed } from 'vue';
+  import { UtilsService } from '@/service/UtilsService';
+  import DashboardSection from '@/features/device/home/dashboard/DashboardSection.vue';
   import type { CategoryAggregate } from '@/features/device/home/dashboardTypes';
 
-  defineProps<{
-    categories: CategoryAggregate[];
-    maxCount: number;
-    loading?: boolean;
-  }>();
+  /** Wartość i liczba aktywnych urządzeń wg rodzaju. */
+  const props = defineProps<{ categories: CategoryAggregate[]; loading?: boolean }>();
+
+  const maxValue = computed(() => Math.max(1, ...props.categories.map(c => c.totalValue)));
 </script>
 
 <template>
-  <DeviceDashboardPanel title="Podział szczegółowy" icon="pi pi-list" :loading="loading">
-    <ul v-if="categories.length" class="flex flex-col gap-4">
-      <li
-        v-for="cat in categories"
-        :key="cat.name"
-        class="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto] items-center gap-3"
-      >
-        <span class="truncate text-sm font-medium text-surface-800 dark:text-surface-200">
-          {{ cat.name }}
+  <DashboardSection title="Wg rodzaju">
+    <template #aside>
+      <span class="text-xs text-surface-600 dark:text-surface-400">aktywne</span>
+    </template>
+
+    <Skeleton v-if="loading" height="10rem" />
+    <p v-else-if="categories.length === 0" class="text-sm text-surface-600 dark:text-surface-400">Brak urządzeń.</p>
+    <div v-for="category in loading ? [] : categories" :key="category.name" class="flex flex-col gap-1">
+      <span class="flex justify-between gap-2 text-[13px] text-surface-900 dark:text-surface-0">
+        <span>
+          {{ category.name }} <span class="text-surface-600 dark:text-surface-400">· {{ category.count }}</span>
         </span>
-        <div class="h-2 overflow-hidden rounded-full bg-surface-200 dark:bg-surface-700" role="presentation">
-          <div
-            class="h-full rounded-full transition-all duration-300"
-            :class="cat.barColorClass"
-            :style="{ width: `${Math.max(4, (cat.count / maxCount) * 100)}%` }"
-          />
-        </div>
-        <span class="w-8 text-right text-sm font-semibold tabular-nums text-surface-900 dark:text-surface-0">
-          {{ cat.count }}
-        </span>
-      </li>
-    </ul>
-    <p v-else class="text-sm text-surface-500 dark:text-surface-400">Brak danych do wyświetlenia.</p>
-  </DeviceDashboardPanel>
+        <b class="tabular-nums">{{ UtilsService.formatCurrency(category.totalValue) }}</b>
+      </span>
+      <span class="block h-1.5 overflow-hidden rounded-full bg-surface-100 dark:bg-surface-800">
+        <span
+          class="block h-full rounded-full bg-primary"
+          :style="{ width: `${(category.totalValue / maxValue) * 100}%` }"
+        />
+      </span>
+    </div>
+  </DashboardSection>
 </template>

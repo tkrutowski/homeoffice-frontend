@@ -1,53 +1,40 @@
 <script setup lang="ts">
-  import router from '@/router';
-  import DeviceDashboardPanel from '@/features/device/home/dashboard/DeviceDashboardPanel.vue';
+  import { UtilsService } from '@/service/UtilsService';
+  import DashboardSection from '@/features/device/home/dashboard/DashboardSection.vue';
   import type { ComputerListItem } from '@/features/device/home/dashboardTypes';
 
-  defineProps<{
-    computers: ComputerListItem[];
-    loading?: boolean;
-  }>();
-
-  function goToComputer(computerId: number) {
-    router.push({ name: 'Computers', query: { id: String(computerId) } });
-  }
+  defineProps<{ computers: ComputerListItem[]; loading?: boolean }>();
 </script>
 
 <template>
-  <DeviceDashboardPanel title="Moje komputery" icon="pi pi-desktop" :loading="loading">
-    <ul v-if="computers.length" class="flex flex-col divide-y divide-surface-200 dark:divide-surface-700">
-      <li v-for="computer in computers" :key="computer.id">
-        <button
-          type="button"
-          class="flex w-full items-center gap-3 py-3 text-left transition hover:bg-surface-50 dark:hover:bg-surface-900/60 rounded-lg px-1 -mx-1"
-          @click="goToComputer(computer.id)"
-        >
-          <div
-            class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-surface-800 text-primary dark:bg-surface-800"
-          >
-            <i :class="computer.icon" class="text-lg" aria-hidden="true" />
-          </div>
-          <div class="min-w-0 flex-1">
-            <p class="truncate font-semibold text-surface-900 dark:text-surface-0">
-              {{ computer.name }}
-            </p>
-            <p class="mt-0.5 line-clamp-2 text-xs text-surface-600 dark:text-surface-400">
-              {{ computer.summary }}
-            </p>
-          </div>
-          <span
-            class="h-2.5 w-2.5 shrink-0 rounded-full"
-            :class="
-              computer.isActive
-                ? 'bg-emerald-500 shadow-[0_0_8px_rgba(52,211,153,0.5)]'
-                : 'bg-surface-400 dark:bg-surface-500'
-            "
-            :title="computer.isActive ? 'Aktywny' : 'Nieaktywny'"
-            aria-hidden="true"
+  <DashboardSection title="Komputery">
+    <template #aside>
+      <router-link :to="{ name: 'Computers' }" class="text-[13px] font-semibold text-primary">Wszystkie ›</router-link>
+    </template>
+
+    <Skeleton v-if="loading" height="8rem" />
+    <p v-else-if="computers.length === 0" class="text-sm text-surface-600 dark:text-surface-400">Brak komputerów.</p>
+    <div v-else class="flex flex-col">
+      <router-link
+        v-for="computer in computers"
+        :key="computer.id"
+        :to="{ name: 'Computers' }"
+        class="flex flex-col gap-0.5 border-t border-surface-100 py-2.5 hover:bg-surface-50 dark:border-surface-800 dark:hover:bg-surface-800"
+      >
+        <span class="flex items-center gap-2">
+          <span class="min-w-0 flex-1 truncate text-sm font-semibold text-surface-900 dark:text-surface-0">{{
+            computer.name
+          }}</span>
+          <Tag
+            v-if="computer.missingParts > 0"
+            severity="danger"
+            class="text-xs"
+            :value="`${computer.missingParts} ${UtilsService.pluralPl(computer.missingParts, 'brak', 'braki', 'braków')}`"
           />
-        </button>
-      </li>
-    </ul>
-    <p v-else class="text-sm text-surface-500 dark:text-surface-400">Brak zarejestrowanych komputerów.</p>
-  </DeviceDashboardPanel>
+          <Tag v-else severity="secondary" class="text-xs" :value="computer.isLaptop ? 'Laptop' : 'Desktop'" />
+        </span>
+        <span class="line-clamp-2 text-xs text-surface-600 dark:text-surface-400">{{ computer.summary }}</span>
+      </router-link>
+    </div>
+  </DashboardSection>
 </template>
