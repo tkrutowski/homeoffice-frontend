@@ -216,9 +216,9 @@
   watch(addAnother, value => localStorage.setItem(ADD_ANOTHER_KEY, String(value)));
 
   // Zdjęcie wybrane z jeszcze niewgranego pliku ma adres `blob:` - w polu adresu go nie pokazujemy.
-  const imageFromFile = computed(() => device.value.imageUrl.startsWith('blob:'));
+  const imageFromFile = computed(() => !!device.value.imageUrl?.startsWith('blob:')); // z API bywa null
   const imageAddress = computed({
-    get: () => (imageFromFile.value ? '' : device.value.imageUrl),
+    get: () => (imageFromFile.value ? '' : (device.value.imageUrl ?? '')),
     set: value => (device.value.imageUrl = value ?? ''),
   });
   function onFileRemoved(url: string) {
