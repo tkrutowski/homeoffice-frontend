@@ -90,7 +90,7 @@
     files.value = files.value.filter(f => f !== file);
     emit('removed', file.url);
     if (local.value.has(file.url)) forget(file.url);
-    else if (uploadedHere.delete(file.url)) void removeFromStorage(file.name);
+    else if (uploadedHere.delete(file.url)) void removeFromStorage(file.url);
     else toast.add({ severity: 'info', summary: 'Plik zostanie usunięty po zapisie', life: 3000 });
   }
 
