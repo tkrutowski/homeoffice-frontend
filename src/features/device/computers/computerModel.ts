@@ -37,7 +37,9 @@ const SLOT_KEYWORDS: Record<Slot, string[]> = {
   usb: ['usb', 'pendrive', 'kamer', 'glosnik', 'sluchawk'],
 };
 
+/** Ustawiony podzespół rozstrzyga; bez niego zgadujemy po rodzaju i nazwie. */
 export function deviceFitsSlot(device: Device, slot: Slot): boolean {
+  if (device.componentType) return slotByColumn.get(slot)!.name === device.componentType;
   const key = UtilsService.matchKey(`${device.deviceType?.name ?? ''}|${device.name}`);
   return SLOT_KEYWORDS[slot].some(word => key.includes(word));
 }

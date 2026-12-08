@@ -4,6 +4,7 @@
   import type { ComponentType, Computer, DesktopComputer } from '@/features/device/computers/types';
   import { deviceFitsSlot, partsOf } from '@/features/device/computers/computerModel';
   import type { Device } from '@/features/device/devices/types';
+  import { componentLabel } from '@/features/device/devices/deviceComponent';
   import { computersByDeviceId } from '@/features/device/devices/deviceStatus';
   import { dialogClass, dialogPt, useDialogPosition } from '@/config/dialogPt';
   import { UtilsService } from '@/service/UtilsService';
@@ -53,7 +54,7 @@
         device,
         usedIn: usedIn.value.get(device.id)?.name ?? null,
         meta: [
-          device.deviceType?.name,
+          componentLabel(device) || device.deviceType?.name,
           device.firm?.name,
           device.purchaseDate ? moment(device.purchaseDate).format('YYYY') : '',
         ]

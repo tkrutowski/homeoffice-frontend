@@ -1,4 +1,5 @@
 <script setup lang="ts">
+  import { COMPONENT_OPTIONS, hasComponentField } from '@/features/device/devices/deviceComponent';
   import { computerLocation } from '@/features/device/computers/computerModel';
   import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
   import moment from 'moment';
@@ -56,6 +57,7 @@
   const emptyDevice = (): Device => ({
     id: 0,
     deviceType: null,
+    componentType: null,
     firm: null,
     name: '',
     purchaseDate: new Date(),
@@ -238,6 +240,8 @@
       return;
     }
     const payload: Device = { ...device.value, details: paramsToMap(params.value) };
+    // Zmiana rodzaju na inny niż desktop czyści ukryte pole.
+    if (!hasComponentField(payload.deviceType)) payload.componentType = null;
     const field = filesField.value!;
     saving.value = true;
     try {
@@ -347,6 +351,22 @@
                   @add="addType"
                 />
                 <small v-if="invalid('type')" :class="errorClass">Pole jest wymagane.</small>
+              </div>
+              <div v-if="hasComponentField(device.deviceType)" class="flex min-w-0 flex-col gap-1">
+                <label for="device-component" :class="labelClass">Podzespół</label>
+                <Select
+                  v-model="device.componentType"
+                  input-id="device-component"
+                  :options="COMPONENT_OPTIONS"
+                  option-label="label"
+                  option-value="value"
+                  placeholder="— żaden"
+                  show-clear
+                  fluid
+                />
+                <small class="text-surface-600 dark:text-surface-400">
+                  Dzięki temu urządzenie trafi na listę właściwego slotu.
+                </small>
               </div>
               <div class="flex min-w-0 flex-col gap-1">
                 <label for="device-firm" :class="labelClass">Sklep</label>

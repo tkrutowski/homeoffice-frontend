@@ -1,4 +1,5 @@
 <script setup lang="ts">
+  import { deviceTypeLabel } from '@/features/device/devices/deviceComponent';
   import { computed, ref, watch } from 'vue';
   import moment from 'moment';
   import { useRoute, useRouter } from 'vue-router';
@@ -160,7 +161,7 @@
           <span class="flex min-w-0 flex-1 flex-col">
             <span class="truncate text-sm font-semibold">{{ device.name }}</span>
             <span class="truncate text-xs" :class="mutedClass">
-              {{ [device.deviceType?.name, device.firm?.name, date(device.purchaseDate)].filter(Boolean).join(' · ') }}
+              {{ [deviceTypeLabel(device), device.firm?.name, date(device.purchaseDate)].filter(Boolean).join(' · ') }}
             </span>
           </span>
           <span class="flex shrink-0 flex-col items-end gap-1">
@@ -183,7 +184,7 @@
           </button>
           <div class="flex flex-1 flex-col gap-1.5 p-3">
             <div class="flex items-center gap-1">
-              <span class="flex-1 truncate text-xs font-medium" :class="mutedClass">{{ device.deviceType?.name }}</span>
+              <span class="flex-1 truncate text-xs font-medium" :class="mutedClass">{{ deviceTypeLabel(device) }}</span>
               <Button
                 icon="pi pi-ellipsis-v"
                 text
@@ -233,7 +234,7 @@
             <DeviceThumb :src="device.imageUrl" :alt="device.name" class="h-10 w-10 rounded-lg" />
             <span class="flex min-w-0 flex-col">
               <span class="truncate font-semibold" :title="device.name">{{ device.name }}</span>
-              <span class="truncate text-xs" :class="mutedClass">{{ device.deviceType?.name }}</span>
+              <span class="truncate text-xs" :class="mutedClass">{{ deviceTypeLabel(device) }}</span>
             </span>
           </button>
           <span class="truncate">{{ device.firm?.name }}</span>

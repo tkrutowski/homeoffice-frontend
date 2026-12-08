@@ -1,10 +1,13 @@
 import type { Firm } from '@/types/Firm';
 import type { ActiveStatus } from '@/types/ActiveStatus';
 import type { FileInfo } from '@/types/FileInfo';
+import type { ComponentType } from '@/features/device/computers/types';
 
 export interface Device {
   id: number;
   deviceType: DeviceType | null;
+  /** Podtyp dla „Komputer - desktop” - nazwa slotu komputera. */
+  componentType?: ComponentType['name'] | null;
   firm: Firm | null;
   name: string;
   purchaseDate: Date | null;

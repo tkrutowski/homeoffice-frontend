@@ -1,4 +1,5 @@
 <script setup lang="ts">
+  import { deviceTypeLabel } from '@/features/device/devices/deviceComponent';
   import { computerLocation } from '@/features/device/computers/computerModel';
   import { computed, ref } from 'vue';
   import moment from 'moment';
@@ -150,7 +151,7 @@
       <div class="flex flex-col gap-4 md:flex-row">
         <DeviceThumb :src="device.imageUrl" :alt="device.name" class="h-48 w-full rounded-xl md:h-32 md:w-40" />
         <div class="flex min-w-0 flex-col gap-1.5">
-          <span class="text-[13px] font-medium" :class="mutedClass">{{ device.deviceType?.name ?? '—' }}</span>
+          <span class="text-[13px] font-medium" :class="mutedClass">{{ deviceTypeLabel(device) || '—' }}</span>
           <h2 class="text-xl font-bold leading-tight wrap-break-word">{{ device.name }}</h2>
           <div class="flex flex-wrap gap-1.5">
             <Tag :value="deviceChip(device).label" :severity="deviceChip(device).severity" class="text-xs" />
