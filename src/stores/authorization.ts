@@ -324,6 +324,16 @@ export const useAuthorizationStore = defineStore('authorization', {
         return false;
       }
     },
+    hasAccessComputerWrite(): boolean {
+      if (!this.accessToken) return false;
+      const { authorities } = jwtDecode<CustomJwtPayload>(this.accessToken);
+      return ['COMPUTER_WRITE', 'COMPUTER_WRITE_ALL', 'ROLE_ADMIN'].some(a => authorities.includes(a));
+    },
+    hasAccessComputerDelete(): boolean {
+      if (!this.accessToken) return false;
+      const { authorities } = jwtDecode<CustomJwtPayload>(this.accessToken);
+      return ['COMPUTER_DELETE', 'COMPUTER_DELETE_ALL', 'ROLE_ADMIN'].some(a => authorities.includes(a));
+    },
     hasAccessComputerWriteAll(): boolean {
       console.log('hasAccessComputerWriteAll()');
       try {

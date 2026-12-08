@@ -1,4 +1,5 @@
 <script setup lang="ts">
+  import { computerLocation } from '@/features/device/computers/computerModel';
   import { computed, ref } from 'vue';
   import moment from 'moment';
   import type { RouteLocationRaw } from 'vue-router';
@@ -55,7 +56,7 @@
           meta: '',
           chip: 'Uzupełnij',
           danger: true,
-          to: { name: 'Computers' },
+          to: computerLocation({ id: alert.entityId, computerType: 'DESKTOP' }),
         })),
       },
     ].filter(group => group.rows.length > 0)

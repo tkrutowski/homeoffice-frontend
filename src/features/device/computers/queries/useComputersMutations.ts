@@ -24,6 +24,10 @@ export function useUpdateComputerMutation() {
   return useMutation({
     mutationFn: (computer: Computer) => updateComputer(computer),
     onSuccess: computer => {
+      // Zapis idzie od razu po każdej zmianie - następna musi bazować na świeżym stanie, jeszcze przed refetch.
+      queryClient.setQueryData<Computer[]>(deviceKeys.computers.list(), list =>
+        list?.map(c => (c.id === computer.id && c.computerType === computer.computerType ? computer : c))
+      );
       void queryClient.invalidateQueries({ queryKey: deviceKeys.computers.all() });
       if (computer.id) {
         void queryClient.invalidateQueries({ queryKey: deviceKeys.computers.detail(computer.id) });
@@ -35,7 +39,8 @@ export function useUpdateComputerMutation() {
 export function useDeleteComputerMutation() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (computerId: number) => deleteComputer(computerId),
+    mutationFn: ({ computerId, type }: { computerId: number; type: 'DESKTOP' | 'LAPTOP' }) =>
+      deleteComputer(computerId, type),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: deviceKeys.computers.all() });
     },

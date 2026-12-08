@@ -1,4 +1,5 @@
 <script setup lang="ts">
+  import { computerLocation } from '@/features/device/computers/computerModel';
   import { UtilsService } from '@/service/UtilsService';
   import DashboardSection from '@/features/device/home/dashboard/DashboardSection.vue';
   import type { ComputerListItem } from '@/features/device/home/dashboardTypes';
@@ -17,8 +18,8 @@
     <div v-else class="flex flex-col">
       <router-link
         v-for="computer in computers"
-        :key="computer.id"
-        :to="{ name: 'Computers' }"
+        :key="`${computer.isLaptop}-${computer.id}`"
+        :to="computerLocation({ id: computer.id, computerType: computer.isLaptop ? 'LAPTOP' : 'DESKTOP' })"
         class="flex flex-col gap-0.5 border-t border-surface-100 py-2.5 hover:bg-surface-50 dark:border-surface-800 dark:hover:bg-surface-800"
       >
         <span class="flex items-center gap-2">

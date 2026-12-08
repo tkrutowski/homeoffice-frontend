@@ -1,7 +1,8 @@
 <script setup lang="ts">
+  import { computerLocation } from '@/features/device/computers/computerModel';
   import { computed, ref } from 'vue';
   import moment from 'moment';
-  import { useRoute, useRouter } from 'vue-router';
+  import { useRouter } from 'vue-router';
   import { UtilsService } from '@/service/UtilsService';
   import { FileService } from '@/service/FileService';
   import { useAuthorizationStore } from '@/stores/authorization';
@@ -14,7 +15,6 @@
   import DeviceActions from '@/features/device/devices/DeviceActions.vue';
 
   /** Karta urządzenia (tylko odczyt): panel z prawej, na telefonie pełny ekran. Otwierana `?device=<id>`. */
-  const route = useRoute();
   const authorizationStore = useAuthorizationStore();
   const { deviceId, closeDeviceDetails, closeForNavigation } = useDeviceDetails();
 
@@ -89,8 +89,9 @@
     void router.push({ name: 'Device', params: { isEdit: 'true', deviceId: id } });
   }
   async function openComputers() {
+    const target = computer.value;
     await closeForNavigation();
-    if (route.name !== 'Computers') void router.push({ name: 'Computers' });
+    if (target) void router.push(computerLocation(target));
   }
 
   const router = useRouter();

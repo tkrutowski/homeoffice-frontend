@@ -463,6 +463,13 @@ const routes = [
     component: ComputersView,
     meta: { mobileModuleBar: true },
   },
+  {
+    path: '/devices/computer/:type(desktop|laptop)/:id(\\d+)',
+    name: 'ComputerDetail',
+    component: ComputersView,
+    // Telefon: strona komputera ma własny nagłówek „←”.
+    meta: { mobileModuleBar: true, mobileFormPage: true },
+  },
   //-----------------------------------------------SHARE---------------------------------------------
   // FIRM
   {

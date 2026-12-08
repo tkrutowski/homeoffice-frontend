@@ -34,8 +34,9 @@ export async function updateComputer(computer: Computer): Promise<Computer> {
   return response.data;
 }
 
-export async function deleteComputer(computerId: number): Promise<void> {
-  await httpCommon.delete(`/v1/computer/${computerId}`);
+/** `type` jest wymagany: desktopy i laptopy mają osobną numerację. */
+export async function deleteComputer(computerId: number, type: 'DESKTOP' | 'LAPTOP'): Promise<void> {
+  await httpCommon.delete(`/v1/computer/${computerId}?type=${type}`);
 }
 
 /**

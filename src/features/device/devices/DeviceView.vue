@@ -1,4 +1,5 @@
 <script setup lang="ts">
+  import { computerLocation } from '@/features/device/computers/computerModel';
   import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
   import moment from 'moment';
   import { useRoute, useRouter } from 'vue-router';
@@ -534,7 +535,7 @@
           </div>
           <div v-if="computer" class="flex justify-between gap-2 text-[13px]">
             <span :class="mutedClass">W komputerze</span>
-            <router-link :to="{ name: 'Computers' }" class="font-semibold text-primary">{{
+            <router-link :to="computerLocation(computer)" class="font-semibold text-primary">{{
               computer.name
             }}</router-link>
           </div>

@@ -22,7 +22,7 @@ function parseDeviceDates(device: Device): Device {
   };
 }
 
-function toDevicePayload(device: Device) {
+export function toDevicePayload(device: Device) {
   return {
     ...device,
     purchaseDate: device.purchaseDate ? moment(device.purchaseDate).format('YYYY-MM-DD') : null,

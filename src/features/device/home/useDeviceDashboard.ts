@@ -343,7 +343,8 @@ export function useDeviceDashboard() {
         name: c.name,
         summary: formatComputerSummary(c),
         isLaptop: isLaptop(c),
-        missingParts: computerAlerts.value.filter(a => a.entityId === c.id).length,
+        // Alerty są tylko dla desktopów, a laptop może mieć to samo id.
+        missingParts: isLaptop(c) ? 0 : computerAlerts.value.filter(a => a.entityId === c.id).length,
       }))
   );
 
