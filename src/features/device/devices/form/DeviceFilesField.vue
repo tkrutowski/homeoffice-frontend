@@ -13,6 +13,7 @@
    * (adres `blob:`), do S3 trafiają dopiero w `uploadPending()` wołanym przez „Zapisz”.
    */
   const files = defineModel<FileInfo[]>({ required: true });
+  withDefaults(defineProps<{ canSetImage?: boolean }>(), { canSetImage: true });
   const emit = defineEmits<{ (e: 'set-image', url: string): void; (e: 'removed', url: string): void }>();
 
   const MAX_BYTES = 10_000_000;
@@ -22,7 +23,7 @@
 
   /** Pliki czekające na wgranie, po ich adresie `blob:`. */
   const local = ref(new Map<string, File>());
-  /** Wgrane w tej edycji, gdy urządzenie jeszcze się nie zapisało (np. błąd zapisu). */
+  /** Adresy wgranych w tej edycji, gdy urządzenie jeszcze się nie zapisało (np. błąd zapisu). */
   const uploadedHere = new Set<string>();
   const rejected = ref<{ key: number; name: string; error: string }[]>([]);
   const uploadingUrl = ref<string | null>(null);
@@ -72,11 +73,13 @@
     if (input.value) input.value.value = '';
   }
 
-  async function removeFromStorage(name: string) {
+  async function removeFromStorage(url: string) {
+    // Klucz w S3 to nazwa z adresu (z dopiskiem UUID), nie oryginalna nazwa pliku.
+    const key = url.slice(url.lastIndexOf('/') + 1);
     // Sprzątanie „po cichu”: brak uprawnienia do kasowania nie może wyrzucać z formularza.
     await httpCommon
-      .delete(`/v1/files/DEVICE_FILES/${name}`, { silentForbidden: true })
-      .catch(error => console.warn('Nie usunięto pliku z magazynu', name, error));
+      .delete(`/v1/files/DEVICE_FILES/${key}`, { silentForbidden: true })
+      .catch(error => console.warn('Nie usunięto pliku z magazynu', key, error));
   }
 
   function forget(url: string) {
@@ -87,7 +90,7 @@
     files.value = files.value.filter(f => f !== file);
     emit('removed', file.url);
     if (local.value.has(file.url)) forget(file.url);
-    else if (uploadedHere.delete(file.name)) void removeFromStorage(file.name);
+    else if (uploadedHere.delete(file.url)) void removeFromStorage(file.name);
     else toast.add({ severity: 'info', summary: 'Plik zostanie usunięty po zapisie', life: 3000 });
   }
 
@@ -107,7 +110,7 @@
       form.append('file', source);
       try {
         const saved: FileInfo = await filesStore.addFileDb('DEVICE_FILES', form);
-        uploadedHere.add(saved.name);
+        uploadedHere.add(saved.url);
         urls.set(file.url, saved.url);
         result[index] = { ...saved, description: file.description };
         forget(file.url);
@@ -130,7 +133,7 @@
   }
   /** Formularz porzucony - w S3 mogło coś zostać tylko po nieudanym zapisie. */
   function discardUploads() {
-    uploadedHere.forEach(name => void removeFromStorage(name));
+    uploadedHere.forEach(url => void removeFromStorage(url));
     clear();
   }
 
@@ -159,7 +162,7 @@
     <i class="pi pi-upload text-xl text-primary" aria-hidden="true" />
     <span class="flex min-w-48 flex-1 flex-col">
       <b class="text-sm">Upuść pliki, wklej Ctrl+V albo wybierz</b>
-      <span class="text-xs" :class="mutedClass"> Wgrają się przy zapisie urządzenia. Do 10 MB. </span>
+      <span class="text-xs" :class="mutedClass"> Wgrają się dopiero po zapisaniu. Do 10 MB. </span>
     </span>
     <Button label="Wybierz pliki" outlined severity="secondary" size="small" @click="input?.click()" />
     <input ref="input" type="file" multiple class="hidden" @change="onPick" />
@@ -182,7 +185,7 @@
         {{ local.has(file.url) ? 'nowy' : FileService.formatFileSize(file.size) }}
       </span>
       <Button
-        v-if="file.type?.includes('image')"
+        v-if="canSetImage && file.type?.includes('image')"
         icon="pi pi-image"
         text
         rounded

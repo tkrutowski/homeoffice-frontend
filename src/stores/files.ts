@@ -22,16 +22,6 @@ export const useFilesStore = defineStore('file', {
       return response.data;
     },
     //
-    //DELETE FILE
-    //
-    async deleteFileDb(module: Module, fileName: string) {
-      console.log('START - deleteFileDb()', module, fileName);
-      const response = await httpCommon.delete(`/v1/files/${module}/${fileName}`);
-
-      console.log('END - deleteFileDb()');
-      return response;
-    },
-    //
     //DOWNLOAD FILE
     //
     async downloadFileDb(module: Module, fileName: string) {

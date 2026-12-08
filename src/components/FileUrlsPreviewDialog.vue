@@ -1,6 +1,6 @@
 <script setup lang="ts">
   import { computed, ref, watch } from 'vue';
-  import OfficeButton from '@/components/OfficeButton.vue';
+  import { dialogClass, dialogPt, useDialogPosition } from '@/config/dialogPt';
 
   /** Minimalny kształt elementu listy — zgodny z FileInfo (url, name, type). */
   export interface FilePreviewItem {
@@ -24,6 +24,7 @@
     'update:visible': [value: boolean];
   }>();
 
+  const position = useDialogPosition();
   const currentIndex = ref(0);
 
   function clampIndex(i: number, len: number): number {
@@ -131,7 +132,9 @@
   <Dialog
     :visible="visible"
     modal
-    class="w-[min(100vw-2rem,56rem)]"
+    :position="position"
+    :class="[dialogClass, 'max-w-4xl']"
+    :pt="dialogPt"
     :header="headerTitle"
     :dismissable-mask="true"
     :close-on-escape="true"
@@ -170,38 +173,28 @@
     </div>
 
     <template #footer>
-      <div class="flex w-full flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div class="flex flex-wrap gap-2">
-          <OfficeButton
-            v-if="hasMultiple"
-            btn-type="office-regular"
-            text="Poprzedni"
+      <div class="flex w-full flex-wrap items-center gap-2">
+        <template v-if="hasMultiple">
+          <Button
             icon="pi pi-chevron-left"
-            icon-pos="left"
-            :btn-disabled="!canGoPrev"
+            outlined
+            severity="secondary"
+            aria-label="Poprzedni plik"
+            :disabled="!canGoPrev"
             @click="goPrev"
           />
-          <OfficeButton
-            v-if="hasMultiple"
-            btn-type="office-regular"
-            text="Następny"
+          <Button
             icon="pi pi-chevron-right"
-            icon-pos="right"
-            :btn-disabled="!canGoNext"
+            outlined
+            severity="secondary"
+            aria-label="Następny plik"
+            :disabled="!canGoNext"
             @click="goNext"
           />
-        </div>
-        <div class="flex flex-wrap justify-end gap-2">
-          <OfficeButton
-            v-if="items.length > 0 && currentUrl"
-            btn-type="office-regular"
-            text="Otwórz w nowej karcie"
-            icon="pi pi-external-link"
-            icon-pos="left"
-            @click="openInNewTab"
-          />
-          <OfficeButton btn-type="office-regular" text="Zamknij" icon="pi pi-times" icon-pos="left" @click="close" />
-        </div>
+        </template>
+        <span class="flex-1" />
+        <Button label="Zamknij" text severity="secondary" @click="close" />
+        <Button v-if="currentUrl" label="Otwórz w nowej karcie" icon="pi pi-external-link" @click="openInNewTab" />
       </div>
     </template>
   </Dialog>

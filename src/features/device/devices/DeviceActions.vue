@@ -6,13 +6,11 @@
   import type { MenuItem } from 'primevue/menuitem';
   import Menu from 'primevue/menu';
   import ConfirmationDialog from '@/components/ConfirmationDialog.vue';
-  import FileUploadDialog from '@/components/FileUploadDialog.vue';
+  import DeviceFilesDialog from '@/features/device/devices/DeviceFilesDialog.vue';
   import { UtilsService } from '@/service/UtilsService';
   import type { Device } from '@/features/device/devices/types';
-  import type { FileInfo } from '@/types/FileInfo';
   import {
     useDeleteDeviceMutation,
-    useLinkDeviceFilesMutation,
     useUpdateDeviceStatusMutation,
   } from '@/features/device/devices/queries/useDevicesMutations';
 
@@ -23,7 +21,6 @@
   const toast = useToast();
   const deleteMutation = useDeleteDeviceMutation();
   const statusMutation = useUpdateDeviceStatusMutation();
-  const linkFilesMutation = useLinkDeviceFilesMutation();
 
   const target = ref<Device | null>(null);
   const confirm = ref<'delete' | 'status' | null>(null);
@@ -100,16 +97,6 @@
     }
   }
 
-  async function saveFiles(files: FileInfo[]) {
-    if (!target.value || files.length === 0) return;
-    try {
-      await linkFilesMutation.mutateAsync({ idDevice: target.value.id, files });
-      ok('Zapisano pliki');
-    } catch (error) {
-      fail(error as AxiosError, 'Nie zapisano plików.');
-    }
-  }
-
   const remove = (device: Device) => ask(device, 'delete');
 
   defineExpose({ openMenu, upload, remove });
@@ -125,12 +112,5 @@
     @save="submit"
     @cancel="confirm = null"
   />
-  <FileUploadDialog
-    v-model:visible="showUpload"
-    module="DEVICE_FILES"
-    header="Wgraj pliki"
-    :closable="true"
-    :close-on-escape="true"
-    @save="saveFiles"
-  />
+  <DeviceFilesDialog v-model:visible="showUpload" :device="target" />
 </template>
