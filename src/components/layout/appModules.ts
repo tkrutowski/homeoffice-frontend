@@ -37,7 +37,7 @@ export const APP_MODULES: AppModuleLink[] = [
     label: 'Urządzenia',
     icon: 'pi-desktop',
     to: { name: 'DevicesHome' },
-    matches: path => path.startsWith('/homedevice') || path.startsWith('/devices'),
+    matches: path => path.startsWith('/devices'),
     hasAccess: authStore => authStore.hasAccessDevice,
   },
 ];

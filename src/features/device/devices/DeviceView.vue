@@ -313,7 +313,7 @@
 
       <Skeleton v-if="loading" height="24rem" />
 
-      <div v-show="!loading" class="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_18rem]">
+      <div v-show="!loading" class="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_18rem]">
         <div class="flex min-w-0 flex-col gap-4">
           <DeviceAiPanel
             ref="aiPanel"
@@ -334,7 +334,7 @@
               <InputText id="device-name" v-model="device.name" maxlength="200" :invalid="invalid('name')" />
               <small v-if="invalid('name')" :class="errorClass">Pole jest wymagane.</small>
             </div>
-            <div class="grid gap-3 md:grid-cols-2">
+            <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
               <div class="flex min-w-0 flex-col gap-1">
                 <label for="device-type" :class="labelClass">Rodzaj</label>
                 <NamedEntityAutoComplete
@@ -406,7 +406,7 @@
 
           <section :class="cardClass">
             <h2 :class="headingClass">Gwarancja i ubezpieczenie</h2>
-            <div class="grid gap-3 md:grid-cols-2">
+            <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
               <div
                 v-for="field in [
                   { key: 'warrantyEndDate', label: 'Gwarancja do', years: [1, 2, 3, 5], ended: 'Gwarancja minęła' },
@@ -481,7 +481,7 @@
                 @click="showSale = !showSale"
               />
             </div>
-            <div v-if="showSale" class="grid gap-3 md:grid-cols-2">
+            <div v-if="showSale" class="grid grid-cols-1 gap-3 md:grid-cols-2">
               <div class="flex min-w-0 flex-col gap-1">
                 <label for="sell-date" :class="labelClass">Data sprzedaży</label>
                 <DatePicker

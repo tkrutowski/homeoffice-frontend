@@ -105,7 +105,17 @@ const LEGACY_FINANCE_ROUTES: [string, string][] = [
   ['/finances/firm/:isEdit/:firmId', 'Firm'],
 ];
 
-const legacyFinanceRedirects: RouteRecordRaw[] = LEGACY_FINANCE_ROUTES.map(([path, name]) => ({
+/** Dawne ścieżki Urządzeń (zakładki, historia przeglądarki) - nie usuwaj. */
+const LEGACY_DEVICE_ROUTES: [string, string][] = [
+  ['/homedevice', 'DevicesHome'],
+  ['/devices/all', 'Devices'],
+  ['/devices/device/grid', 'Devices'],
+  ['/devices/device/list', 'Devices'],
+  ['/devices/device/:isEdit/:deviceId', 'Device'],
+  ['/devices/computer/all', 'Computers'],
+];
+
+const legacyRedirects: RouteRecordRaw[] = [...LEGACY_FINANCE_ROUTES, ...LEGACY_DEVICE_ROUTES].map(([path, name]) => ({
   path,
   redirect: to => ({ name, params: to.params, query: to.query, hash: to.hash }),
 }));
@@ -437,34 +447,32 @@ const routes = [
   },
   //----------------------------------------------DEVICE--------------------------------------------
   {
-    path: '/homedevice',
+    path: '/devices',
     name: 'DevicesHome',
     component: DevicesHomeView,
     meta: { mobileModuleBar: true },
   },
   {
-    path: '/devices/all',
+    path: '/devices/list',
     name: 'Devices',
     component: DevicesView,
     meta: { mobileModuleBar: true },
   },
-  { path: '/devices/device/grid', redirect: { name: 'Devices' } },
-  { path: '/devices/device/list', redirect: { name: 'Devices' } },
   {
-    path: '/devices/device/:isEdit/:deviceId',
+    path: '/devices/list/:isEdit/:deviceId',
     name: 'Device',
     component: DeviceView,
     meta: { mobileModuleBar: true, mobileFormPage: true },
     props: true,
   },
   {
-    path: '/devices/computer/all',
+    path: '/devices/computers',
     name: 'Computers',
     component: ComputersView,
     meta: { mobileModuleBar: true },
   },
   {
-    path: '/devices/computer/:type(desktop|laptop)/:id(\\d+)',
+    path: '/devices/computers/:type(desktop|laptop)/:id(\\d+)',
     name: 'ComputerDetail',
     component: ComputersView,
     // Telefon: strona komputera ma własny nagłówek „←”.
@@ -485,7 +493,7 @@ const routes = [
     meta: { mobileModuleBar: true },
     props: true,
   },
-  ...legacyFinanceRedirects,
+  ...legacyRedirects,
 ];
 
 const router = createRouter({

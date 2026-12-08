@@ -172,7 +172,7 @@
       <div
         v-for="slot in group.slots"
         :key="slot.type.column"
-        class="grid gap-x-3 gap-y-1 border-t border-surface-100 px-4 py-2 md:grid-cols-[10rem_minmax(0,1fr)_7rem] dark:border-surface-800"
+        class="grid grid-cols-1 gap-x-3 gap-y-1 border-t border-surface-100 px-4 py-2 md:grid-cols-[10rem_minmax(0,1fr)_7rem] dark:border-surface-800"
       >
         <div class="text-[13px]" :class="mutedClass">
           {{ slot.type.viewName }}

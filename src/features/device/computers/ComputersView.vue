@@ -171,7 +171,7 @@
 
     <div class="mx-auto w-full max-w-7xl p-4 text-surface-900 md:p-6 dark:text-surface-0">
       <Skeleton v-if="computersQuery.isLoading.value" height="24rem" />
-      <div v-else class="grid items-start gap-6 md:grid-cols-[18rem_minmax(0,1fr)]">
+      <div v-else class="grid grid-cols-1 items-start gap-6 md:grid-cols-[18rem_minmax(0,1fr)]">
         <ComputerList
           v-model:only-active="onlyActive"
           :class="isDetailRoute ? 'max-md:hidden!' : ''"

@@ -51,9 +51,8 @@ export function useDeviceSectionLinks() {
 export function useDeviceSection() {
   const route = useRoute();
   return computed<DeviceSection | null>(() => {
-    if (route.path.startsWith('/homedevice')) return 'dashboard';
-    if (route.path.startsWith('/devices/device') || route.path.startsWith('/devices/all')) return 'devices';
-    if (route.path.startsWith('/devices/computer')) return 'computers';
-    return null;
+    if (route.path.startsWith('/devices/list')) return 'devices';
+    if (route.path.startsWith('/devices/computers')) return 'computers';
+    return route.path === '/devices' ? 'dashboard' : null;
   });
 }
