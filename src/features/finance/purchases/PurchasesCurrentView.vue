@@ -69,7 +69,7 @@
   }
 
   /** Backend grupuje po terminie - dzielimy jeszcze po karcie; w grupie rosnąco wg daty zakupu. */
-  const groups = computed<DueGroup[]>(() => {
+  const allGroups = computed<DueGroup[]>(() => {
     const result: DueGroup[] = [];
     purchasesQuery.data.value?.forEach((purchases, deadlineKey) => {
       const byCard = new Map<number, Purchase[]>();
@@ -94,6 +94,80 @@
     });
     return result.sort((a, b) => (a.deadline?.getTime() ?? 0) - (b.deadline?.getTime() ?? 0));
   });
+
+  // ===== Filtr karty (domyślnie wszystkie; wybór nie jest zapamiętywany) =====
+  /** Tyle kart mieści się na pasku komputera - reszta w oknie „Więcej kart”. */
+  const STRIP_SIZE = 4;
+
+  interface CardChip {
+    idCard: number;
+    name: string;
+    imageUrl: string | undefined;
+    total: number;
+    count: number;
+    overdue: boolean;
+    deadline: Date | null;
+  }
+
+  /** Karty z niespłaconymi zakupami: najpierw po terminie, potem wg najbliższego terminu. */
+  const cardChips = computed<CardChip[]>(() => {
+    const byCard = new Map<number, CardChip>();
+    for (const group of allGroups.value) {
+      const chip = byCard.get(group.idCard) ?? {
+        idCard: group.idCard,
+        name: card(group.idCard)?.name ?? 'Karta',
+        imageUrl: card(group.idCard)?.imageUrl,
+        total: 0,
+        count: 0,
+        overdue: false,
+        deadline: null,
+      };
+      chip.total += group.total;
+      chip.count += group.purchases.length;
+      if (group.overdueDays != null) chip.overdue = true;
+      if (group.deadline && (!chip.deadline || group.deadline < chip.deadline)) chip.deadline = group.deadline;
+      byCard.set(group.idCard, chip);
+    }
+    return [...byCard.values()].sort(
+      (a, b) =>
+        Number(b.overdue) - Number(a.overdue) ||
+        (a.deadline?.getTime() ?? Infinity) - (b.deadline?.getTime() ?? Infinity)
+    );
+  });
+
+  const cardFilter = ref<number | null>(null);
+  /** Wybrana karta, która nadal ma coś do spłaty (po spłaceniu filtr sam znika). */
+  const activeCard = computed<CardChip | null>(
+    () => cardChips.value.find(chip => chip.idCard === cardFilter.value) ?? null
+  );
+  const showCardStrip = computed(() => cardChips.value.length > 1);
+  const groups = computed<DueGroup[]>(() =>
+    activeCard.value ? allGroups.value.filter(group => group.idCard === activeCard.value?.idCard) : allGroups.value
+  );
+
+  /** Pasek komputera: wybrana karta z „Więcej kart” wskakuje na początek, żeby filtr był widoczny. */
+  const stripChips = computed(() => {
+    const list = [...cardChips.value];
+    const index = list.findIndex(chip => chip.idCard === activeCard.value?.idCard);
+    if (index >= STRIP_SIZE) list.unshift(...list.splice(index, 1));
+    return list.slice(0, STRIP_SIZE);
+  });
+  const moreChips = computed(() => cardChips.value.filter(chip => !stripChips.value.includes(chip)));
+  const moreQuery = ref('');
+  const moreFiltered = computed(() => {
+    const query = moreQuery.value.trim().toLowerCase();
+    return query ? moreChips.value.filter(chip => chip.name.toLowerCase().includes(query)) : moreChips.value;
+  });
+  const morePopover = ref<{ toggle: (event: Event) => void; hide: () => void } | null>(null);
+
+  function pickCard(idCard: number | null) {
+    cardFilter.value = idCard === cardFilter.value ? null : idCard;
+    morePopover.value?.hide();
+  }
+  const allCardsTotal = computed(() => cardChips.value.reduce((sum, chip) => sum + chip.total, 0));
+  const allCardsCount = computed(() => cardChips.value.reduce((sum, chip) => sum + chip.count, 0));
+  const allCardsOverdue = computed(() => cardChips.value.filter(chip => chip.overdue).length);
+
   const allPurchases = computed(() => groups.value.flatMap(group => group.purchases));
   const total = computed(() => sumPurchases(allPurchases.value));
   const cardsCount = computed(() => new Set(groups.value.map(group => group.idCard)).size);
@@ -129,7 +203,10 @@
 
   // ===== Zaznaczenie =====
   const selectedIds = ref<number[]>([]);
-  watch(personId, () => (selectedIds.value = []));
+  watch(personId, () => {
+    selectedIds.value = [];
+    cardFilter.value = null;
+  });
   const selected = computed(() => allPurchases.value.filter(p => selectedIds.value.includes(p.id)));
   const selectedAmount = computed(() => sumPurchases(selected.value));
   const isSelected = (p: Purchase) => selectedIds.value.includes(p.id);
@@ -147,6 +224,10 @@
       : [...new Set([...selectedIds.value, ...ids])];
   }
   const clearSelection = () => (selectedIds.value = []);
+  // Zaznaczenie dotyczy widocznych zakupów - po zmianie filtra karty nie zostawiamy ukrytych.
+  watch(activeCard, (next, prev) => {
+    if (next?.idCard !== prev?.idCard) clearSelection();
+  });
 
   // ===== Akcje =====
   const actions = ref<InstanceType<typeof PurchaseActions> | null>(null);
@@ -157,6 +238,16 @@
   }
 
   const cardFallbackClass = 'bg-surface-200 text-surface-700 dark:bg-surface-700 dark:text-surface-200';
+  const chipClass = (selected: boolean) =>
+    `flex min-w-0 flex-col gap-1.5 rounded-xl border p-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
+      selected
+        ? 'border-primary bg-primary/10 ring-1 ring-primary'
+        : 'border-surface-200 bg-surface-0 hover:border-primary dark:border-surface-700 dark:bg-surface-900'
+    }`;
+  const chipSub = (chip: CardChip) =>
+    chip.overdue
+      ? `po terminie · ${shortDate(chip.deadline)}`
+      : `${purchasesLabel(chip.count)} · ${shortDate(chip.deadline)}`;
   const tileClass =
     'flex min-w-0 flex-col gap-1.5 rounded-2xl border border-surface-200 bg-surface-0 p-4 dark:border-surface-700 dark:bg-surface-900';
 </script>
@@ -191,8 +282,159 @@
         </div>
       </PurchasesHeader>
 
-      <!-- Kafelki -->
-      <div class="grid grid-cols-2 gap-3 lg:grid-cols-3">
+      <!-- Filtr karty: komputer - „Wszystkie” + 4 karty + „Więcej kart”; telefon - wszystkie w przewijanym rzędzie -->
+      <section v-if="!loading && showCardStrip" aria-label="Filtr karty" class="flex flex-col gap-2">
+        <span class="text-xs font-semibold uppercase tracking-wide text-surface-600 dark:text-surface-400">Karta</span>
+        <div class="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 md:mx-0 md:gap-3 md:overflow-visible md:px-0 md:pb-0">
+          <button
+            type="button"
+            :class="[chipClass(!activeCard), 'w-36 shrink-0 md:w-44']"
+            :aria-pressed="!activeCard"
+            @click="cardFilter = null"
+          >
+            <span class="text-sm font-semibold text-surface-900 dark:text-surface-0">Wszystkie karty</span>
+            <span class="text-base font-bold tabular-nums text-surface-900 md:text-lg dark:text-surface-0">
+              {{ UtilsService.formatCurrency(allCardsTotal) }}
+            </span>
+            <span
+              class="text-xs"
+              :class="
+                allCardsOverdue > 0
+                  ? 'font-semibold text-red-600 dark:text-red-400'
+                  : 'text-surface-600 dark:text-surface-400'
+              "
+            >
+              {{ allCardsOverdue > 0 ? `${allCardsOverdue} po terminie` : purchasesLabel(allCardsCount) }}
+            </span>
+          </button>
+          <span class="hidden w-px shrink-0 bg-surface-300 md:block dark:bg-surface-600" aria-hidden="true" />
+
+          <!-- Telefon: wszystkie karty -->
+          <button
+            v-for="chip in cardChips"
+            :key="`m-${chip.idCard}`"
+            type="button"
+            :class="[chipClass(activeCard?.idCard === chip.idCard), 'w-36 shrink-0 md:hidden']"
+            :aria-pressed="activeCard?.idCard === chip.idCard"
+            @click="pickCard(chip.idCard)"
+          >
+            <span class="truncate text-sm font-semibold text-surface-900 dark:text-surface-0">{{ chip.name }}</span>
+            <span class="text-base font-bold tabular-nums text-surface-900 dark:text-surface-0">
+              {{ UtilsService.formatCurrency(chip.total) }}
+            </span>
+            <span
+              class="truncate text-xs"
+              :class="
+                chip.overdue ? 'font-semibold text-red-600 dark:text-red-400' : 'text-surface-600 dark:text-surface-400'
+              "
+            >
+              {{ chipSub(chip) }}
+            </span>
+          </button>
+
+          <!-- Komputer: 4 karty -->
+          <button
+            v-for="chip in stripChips"
+            :key="`d-${chip.idCard}`"
+            type="button"
+            :class="[chipClass(activeCard?.idCard === chip.idCard), 'hidden min-w-0 flex-1 md:flex']"
+            :aria-pressed="activeCard?.idCard === chip.idCard"
+            @click="pickCard(chip.idCard)"
+          >
+            <span class="flex min-w-0 items-center gap-2">
+              <img v-if="chip.imageUrl" :src="chip.imageUrl" alt="" class="h-6 w-9 shrink-0 rounded object-contain" />
+              <span
+                v-else
+                class="flex h-6 w-9 shrink-0 items-center justify-center rounded text-xs"
+                :class="cardFallbackClass"
+                aria-hidden="true"
+              >
+                <i class="pi pi-credit-card" />
+              </span>
+              <span class="truncate text-sm font-semibold text-surface-900 dark:text-surface-0">{{ chip.name }}</span>
+            </span>
+            <span class="text-lg font-bold tabular-nums text-surface-900 dark:text-surface-0">
+              {{ UtilsService.formatCurrency(chip.total) }}
+            </span>
+            <span
+              class="truncate text-xs"
+              :class="
+                chip.overdue ? 'font-semibold text-red-600 dark:text-red-400' : 'text-surface-600 dark:text-surface-400'
+              "
+            >
+              {{ chipSub(chip) }}
+            </span>
+          </button>
+
+          <template v-if="moreChips.length > 0">
+            <button
+              type="button"
+              :class="[chipClass(false), 'hidden w-32 shrink-0 justify-center md:flex']"
+              aria-haspopup="listbox"
+              @click="morePopover?.toggle($event)"
+            >
+              <span class="text-sm font-semibold text-surface-900 dark:text-surface-0">Więcej kart</span>
+              <span class="text-xs text-surface-600 dark:text-surface-400">{{ moreChips.length }} kolejnych ▾</span>
+            </button>
+            <Popover ref="morePopover" @hide="moreQuery = ''">
+              <div class="flex w-96 max-w-full flex-col gap-2" role="listbox" aria-label="Pozostałe karty">
+                <InputText v-model="moreQuery" placeholder="Szukaj karty…" size="small" aria-label="Szukaj karty" />
+                <p
+                  v-if="moreFiltered.length === 0"
+                  class="m-0 px-2 py-3 text-sm text-surface-600 dark:text-surface-400"
+                >
+                  Brak kart.
+                </p>
+                <button
+                  v-for="chip in moreFiltered"
+                  :key="chip.idCard"
+                  type="button"
+                  role="option"
+                  :aria-selected="false"
+                  class="flex items-center gap-3 rounded-lg px-2 py-2 text-left hover:bg-surface-100 dark:hover:bg-surface-800"
+                  @click="pickCard(chip.idCard)"
+                >
+                  <img
+                    v-if="chip.imageUrl"
+                    :src="chip.imageUrl"
+                    alt=""
+                    class="h-6 w-9 shrink-0 rounded object-contain"
+                  />
+                  <span
+                    v-else
+                    class="flex h-6 w-9 shrink-0 items-center justify-center rounded text-xs"
+                    :class="cardFallbackClass"
+                    aria-hidden="true"
+                  >
+                    <i class="pi pi-credit-card" />
+                  </span>
+                  <span class="flex min-w-0 flex-1 flex-col">
+                    <span class="truncate text-sm font-semibold text-surface-900 dark:text-surface-0">
+                      {{ chip.name }}
+                    </span>
+                    <span
+                      class="text-xs"
+                      :class="
+                        chip.overdue
+                          ? 'font-semibold text-red-600 dark:text-red-400'
+                          : 'text-surface-600 dark:text-surface-400'
+                      "
+                    >
+                      {{ chipSub(chip) }}
+                    </span>
+                  </span>
+                  <span class="text-sm font-bold tabular-nums text-surface-900 dark:text-surface-0">
+                    {{ UtilsService.formatCurrency(chip.total) }}
+                  </span>
+                </button>
+              </div>
+            </Popover>
+          </template>
+        </div>
+      </section>
+
+      <!-- Kafelki (przy pasku kart „Do spłaty razem” przejmuje kafelek „Wszystkie karty”) -->
+      <div class="grid grid-cols-2 gap-3" :class="showCardStrip ? 'lg:grid-cols-2' : 'lg:grid-cols-3'">
         <template v-if="loading">
           <div v-for="n in 3" :key="n" :class="tileClass">
             <Skeleton width="60%" height="0.9rem" />
@@ -200,7 +442,7 @@
           </div>
         </template>
         <template v-else>
-          <div :class="tileClass" class="col-span-2 lg:col-span-1">
+          <div v-if="!showCardStrip" :class="tileClass" class="col-span-2 lg:col-span-1">
             <span class="text-sm font-medium text-surface-600 dark:text-surface-400">Do spłaty razem</span>
             <span class="text-2xl font-bold tabular-nums text-surface-900 md:text-[26px] dark:text-surface-0">
               {{ UtilsService.formatCurrency(total) }}
@@ -271,6 +513,17 @@
           <Button label="Nowy zakup" icon="pi pi-plus" class="h-11" @click="navigate" />
         </router-link>
         <BankCsvImportControl label="Import CSV" />
+      </div>
+
+      <!-- Podsumowanie wybranej karty -->
+      <div v-if="activeCard" class="flex items-center gap-3 text-sm text-surface-600 dark:text-surface-400">
+        <span>
+          {{ activeCard.name }} · {{ purchasesLabel(activeCard.count) }} ·
+          {{ UtilsService.formatCurrency(activeCard.total) }}
+        </span>
+        <button type="button" class="font-semibold text-primary" @click="cardFilter = null">
+          × Pokaż wszystkie karty
+        </button>
       </div>
 
       <!-- Grupy spłat -->
