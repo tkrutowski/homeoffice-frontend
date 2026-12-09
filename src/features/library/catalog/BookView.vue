@@ -450,6 +450,8 @@
       selectedCategories.value = mapToExistingCategories(book.value.categories);
       selectedSeries.value = book.value.series;
     }
+    // Książka z cache Query (np. otwarta wcześniej w karcie książki) nie wywoła watchera `bookData`.
+    applyLoadedBook();
     void consumeImportQuery();
   });
 
